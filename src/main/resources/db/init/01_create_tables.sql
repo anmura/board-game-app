@@ -1,0 +1,383 @@
+-- =====================================================================
+-- Lauamängude rent: PostgreSQL andmebaasi tabelid
+-- Allikas: dokument "Lauamängude rent — andmebaasi tabelid ja kasutaja tegevused"
+--
+-- Nimetamine:
+--   * tabelid ja vaated ainsuses, snake_case;
+--   * põhitabeli primaarvõti = <tabel>_id (süsteem genereerib);
+--   * klassifikaatori primaarvõti = <tabel>_code (sisestab inimene, ei genereerita);
+--   * välisvõtme veerg = viidatava primaarvõtme veeru nimi; kui samale tabelile
+--     on mitu viidet, lisatakse ette roll (created_by_app_user_id);
+--   * sõltuv tabel algab ülemtabeli täisnimega (game_unit_status, app_user_status);
+--   * kitsendused: pk_, ak_ (unikaalsus), fk_, chk_; indeksid: ix_.
+-- Välisvõtmed:
+--   * klassifikaatori koodile viitav välisvõti: ON UPDATE CASCADE (sisuline võti);
+--   * kompositsioon: ON DELETE CASCADE;
+--   * muudel juhtudel vaikimisi NO ACTION (kustutamine keelatakse).
+-- =====================================================================
+
+BEGIN;
+
+-- ---------------------------------------------------------------------
+-- Domeenid: andmete liigid koos ühiste omadustega.
+-- NOT NULL on domeenis siis, kui kõik seda domeeni kasutavad veerud on kohustuslikud.
+-- ---------------------------------------------------------------------
+
+-- Klassifikaatori kood: ACTIVE, PART_REPLACED
+CREATE DOMAIN code_text AS VARCHAR(20) NOT NULL
+    CONSTRAINT chk_code_text_format CHECK (VALUE ~ '^[A-Z0-9_]+$');
+
+-- Halduri sisestatav kood: CATAN-EE, CATAN-003
+CREATE DOMAIN identifier_text AS VARCHAR(20) NOT NULL
+    CONSTRAINT chk_identifier_text_format CHECK (VALUE ~ '^[A-Za-z0-9-]+$');
+
+-- Lühike nimetus: ees- ja perenimi, klassifikaatori, sildi ja valiku nimetus
+CREATE DOMAIN short_name AS VARCHAR(50) NOT NULL
+    CONSTRAINT chk_short_name_not_empty CHECK (VALUE !~ '^[[:space:]]*$');
+
+-- Pikk nimetus: mängu nimetus
+CREATE DOMAIN long_name AS VARCHAR(100) NOT NULL
+    CONSTRAINT chk_long_name_not_empty CHECK (VALUE !~ '^[[:space:]]*$');
+
+CREATE DOMAIN email_address AS VARCHAR(254) NOT NULL
+    CONSTRAINT chk_email_address_format CHECK (VALUE ~ '^[^@[:space:]]+@[^@[:space:]]+$');
+
+-- Kataloogis näidatav kirjeldus
+CREATE DOMAIN description_text AS VARCHAR(2000)
+    CONSTRAINT chk_description_text_not_empty CHECK (VALUE !~ '^[[:space:]]*$');
+
+-- Vaba tekst ilma pikkuse piiranguta (märkused, selgitused)
+CREATE DOMAIN not_empty_text AS TEXT
+    CONSTRAINT chk_not_empty_text_not_empty CHECK (VALUE !~ '^[[:space:]]*$');
+
+-- Rea registreerimise ajahetk (created_at): ajavööndiga, sekundi täpsusega
+CREATE DOMAIN creation_time AS TIMESTAMPTZ(0) NOT NULL DEFAULT CURRENT_TIMESTAMP(0)
+    CONSTRAINT chk_creation_time_range CHECK (
+        VALUE >= '2025-01-01 00:00:00+00' AND VALUE < '2101-01-01 00:00:00+00');
+
+-- ---------------------------------------------------------------------
+-- Klassifikaatorid (seisundid ja liigid)
+-- Koodid sisestatakse failis 02_insert_classifiers.sql.
+-- ---------------------------------------------------------------------
+
+CREATE TABLE app_user_status (
+    app_user_status_code code_text,
+    name                 short_name,
+    description          not_empty_text,
+    CONSTRAINT pk_app_user_status PRIMARY KEY (app_user_status_code)
+);
+CREATE UNIQUE INDEX ak_app_user_status_name ON app_user_status (lower(name));
+
+CREATE TABLE role (
+    role_code   code_text,
+    name        short_name,
+    description not_empty_text,
+    CONSTRAINT pk_role PRIMARY KEY (role_code)
+);
+CREATE UNIQUE INDEX ak_role_name ON role (lower(name));
+
+CREATE TABLE game_status (
+    game_status_code code_text,
+    name             short_name,
+    description      not_empty_text,
+    CONSTRAINT pk_game_status PRIMARY KEY (game_status_code)
+);
+CREATE UNIQUE INDEX ak_game_status_name ON game_status (lower(name));
+
+CREATE TABLE tag_type (
+    tag_type_code code_text,
+    name          short_name,
+    description   not_empty_text,
+    CONSTRAINT pk_tag_type PRIMARY KEY (tag_type_code)
+);
+CREATE UNIQUE INDEX ak_tag_type_name ON tag_type (lower(name));
+
+CREATE TABLE game_unit_status (
+    game_unit_status_code code_text,
+    name                  short_name,
+    description           not_empty_text,
+    CONSTRAINT pk_game_unit_status PRIMARY KEY (game_unit_status_code)
+);
+CREATE UNIQUE INDEX ak_game_unit_status_name ON game_unit_status (lower(name));
+
+CREATE TABLE game_unit_note_type (
+    game_unit_note_type_code code_text,
+    name                     short_name,
+    description              not_empty_text,
+    CONSTRAINT pk_game_unit_note_type PRIMARY KEY (game_unit_note_type_code)
+);
+CREATE UNIQUE INDEX ak_game_unit_note_type_name ON game_unit_note_type (lower(name));
+
+CREATE TABLE booking_status (
+    booking_status_code code_text,
+    name                short_name,
+    description         not_empty_text,
+    CONSTRAINT pk_booking_status PRIMARY KEY (booking_status_code)
+);
+CREATE UNIQUE INDEX ak_booking_status_name ON booking_status (lower(name));
+
+-- ---------------------------------------------------------------------
+-- Kasutajad
+-- ---------------------------------------------------------------------
+
+CREATE TABLE app_user (
+    app_user_id          INTEGER GENERATED ALWAYS AS IDENTITY,
+    app_user_status_code code_text DEFAULT 'UNCONFIRMED',
+    email                email_address,
+    given_name           short_name,
+    family_name          short_name,
+    phone                VARCHAR(20),
+    password_hash        VARCHAR(60) NOT NULL,
+    created_at           creation_time,
+    updated_at           TIMESTAMPTZ(0) NOT NULL DEFAULT CURRENT_TIMESTAMP(0),  -- profiili või seisundi viimane muutmine
+    CONSTRAINT pk_app_user PRIMARY KEY (app_user_id),
+    CONSTRAINT fk_app_user_app_user_status FOREIGN KEY (app_user_status_code)
+        REFERENCES app_user_status (app_user_status_code) ON UPDATE CASCADE,
+    -- bcrypt räsi koos soolaga, nt pgcrypto crypt(parool, gen_salt('bf'))
+    CONSTRAINT chk_app_user_password_hash_bcrypt CHECK (password_hash ~ '^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$'),
+    -- Telefon: valikuline "+" ning 7-20 numbrit või tühikut
+    CONSTRAINT chk_app_user_phone_format CHECK (phone ~ '^\+?[0-9 ]{7,20}$'),
+    CONSTRAINT chk_app_user_updated_at_not_before_created_at CHECK (updated_at >= created_at)
+) WITH (fillfactor = 90);
+
+-- E-post on unikaalne tõstutundetult (Mari@x.ee = mari@x.ee)
+CREATE UNIQUE INDEX ak_app_user_email ON app_user (lower(email));
+CREATE INDEX ix_app_user_app_user_status_code ON app_user (app_user_status_code);
+
+CREATE TABLE app_user_role (
+    app_user_id INTEGER NOT NULL,
+    role_code   code_text,
+    CONSTRAINT pk_app_user_role PRIMARY KEY (app_user_id, role_code),
+    -- Kasutajat kustutatakse ainult siis, kui ta pole e-posti kinnitanud (T7);
+    -- koos temaga kustuvad tema rollid.
+    CONSTRAINT fk_app_user_role_app_user FOREIGN KEY (app_user_id)
+        REFERENCES app_user (app_user_id) ON DELETE CASCADE,
+    CONSTRAINT fk_app_user_role_role FOREIGN KEY (role_code)
+        REFERENCES role (role_code) ON UPDATE CASCADE
+);
+CREATE INDEX ix_app_user_role_role_code ON app_user_role (role_code);
+
+-- ---------------------------------------------------------------------
+-- Mängud ja sildid
+-- ---------------------------------------------------------------------
+
+CREATE TABLE game (
+    game_id                INTEGER GENERATED ALWAYS AS IDENTITY,
+    game_status_code       code_text DEFAULT 'PENDING',
+    game_code              identifier_text,
+    name                   long_name,
+    description            description_text,
+    daily_price            NUMERIC(6,2) NOT NULL,
+    release_year           SMALLINT,
+    created_at             creation_time,
+    updated_at             TIMESTAMPTZ(0) NOT NULL DEFAULT CURRENT_TIMESTAMP(0),
+    created_by_app_user_id INTEGER NOT NULL,
+    updated_by_app_user_id INTEGER NOT NULL,
+    CONSTRAINT pk_game PRIMARY KEY (game_id),
+    CONSTRAINT fk_game_game_status FOREIGN KEY (game_status_code)
+        REFERENCES game_status (game_status_code) ON UPDATE CASCADE,
+    CONSTRAINT fk_game_created_by_app_user FOREIGN KEY (created_by_app_user_id)
+        REFERENCES app_user (app_user_id),
+    CONSTRAINT fk_game_updated_by_app_user FOREIGN KEY (updated_by_app_user_id)
+        REFERENCES app_user (app_user_id),
+    CONSTRAINT chk_game_daily_price_positive CHECK (daily_price > 0),
+    CONSTRAINT chk_game_release_year_range CHECK (release_year BETWEEN 1900 AND 2100),
+    CONSTRAINT chk_game_updated_at_not_before_created_at CHECK (updated_at >= created_at)
+) WITH (fillfactor = 90);
+
+CREATE UNIQUE INDEX ak_game_game_code ON game (lower(game_code));
+CREATE INDEX ix_game_game_status_code ON game (game_status_code);
+CREATE INDEX ix_game_created_by_app_user_id ON game (created_by_app_user_id);
+CREATE INDEX ix_game_updated_by_app_user_id ON game (updated_by_app_user_id);
+
+-- Mängu pilt on mängu osa (kompositsioon).
+CREATE TABLE game_photo (
+    game_photo_id INTEGER GENERATED ALWAYS AS IDENTITY,
+    game_id       INTEGER NOT NULL,
+    image_url     VARCHAR(500) NOT NULL,
+    caption       VARCHAR(200),
+    sort_order    SMALLINT NOT NULL,
+    CONSTRAINT pk_game_photo PRIMARY KEY (game_photo_id),
+    CONSTRAINT ak_game_photo_sort_order UNIQUE (game_id, sort_order),
+    CONSTRAINT fk_game_photo_game FOREIGN KEY (game_id)
+        REFERENCES game (game_id) ON DELETE CASCADE,
+    CONSTRAINT chk_game_photo_image_url_not_empty CHECK (image_url !~ '^[[:space:]]*$'),
+    CONSTRAINT chk_game_photo_caption_not_empty CHECK (caption !~ '^[[:space:]]*$'),
+    CONSTRAINT chk_game_photo_sort_order_positive CHECK (sort_order >= 1)
+);
+
+CREATE TABLE tag (
+    tag_id          INTEGER GENERATED ALWAYS AS IDENTITY,
+    tag_type_code   code_text,
+    name            short_name,
+    description     not_empty_text,
+    is_required     BOOLEAN NOT NULL DEFAULT FALSE,
+    allows_multiple BOOLEAN NOT NULL DEFAULT FALSE,
+    sort_order      SMALLINT NOT NULL,
+    is_active       BOOLEAN NOT NULL DEFAULT TRUE,
+    CONSTRAINT pk_tag PRIMARY KEY (tag_id),
+    CONSTRAINT fk_tag_tag_type FOREIGN KEY (tag_type_code)
+        REFERENCES tag_type (tag_type_code) ON UPDATE CASCADE,
+    CONSTRAINT chk_tag_sort_order_positive CHECK (sort_order >= 1),
+    -- Lipu (FLAG) korral on mängul ülimalt üks valik.
+    CONSTRAINT chk_tag_flag_not_multiple CHECK (tag_type_code <> 'FLAG' OR allows_multiple = FALSE)
+);
+CREATE UNIQUE INDEX ak_tag_name ON tag (lower(name));
+CREATE INDEX ix_tag_tag_type_code ON tag (tag_type_code);
+
+-- Sildi valik on sildi osa (kompositsioon): sildi kustutamisel kustuvad ka valikud (T24).
+CREATE TABLE tag_option (
+    tag_option_id INTEGER GENERATED ALWAYS AS IDENTITY,
+    tag_id        INTEGER NOT NULL,
+    name          short_name,
+    sort_order    SMALLINT NOT NULL,
+    is_active     BOOLEAN NOT NULL DEFAULT TRUE,
+    CONSTRAINT pk_tag_option PRIMARY KEY (tag_option_id),
+    CONSTRAINT ak_tag_option_sort_order UNIQUE (tag_id, sort_order),   -- SCALE-sildil aste
+    CONSTRAINT fk_tag_option_tag FOREIGN KEY (tag_id)
+        REFERENCES tag (tag_id) ON DELETE CASCADE,
+    CONSTRAINT chk_tag_option_sort_order_positive CHECK (sort_order >= 1)
+);
+CREATE UNIQUE INDEX ak_tag_option_name ON tag_option (tag_id, lower(name));
+
+-- Seos mängu ja sildi valiku vahel. Rida kaotab mõtte, kui mäng või valik kustutatakse.
+CREATE TABLE game_tag_option (
+    game_id       INTEGER NOT NULL,
+    tag_option_id INTEGER NOT NULL,
+    CONSTRAINT pk_game_tag_option PRIMARY KEY (game_id, tag_option_id),
+    CONSTRAINT fk_game_tag_option_game FOREIGN KEY (game_id)
+        REFERENCES game (game_id) ON DELETE CASCADE,
+    CONSTRAINT fk_game_tag_option_tag_option FOREIGN KEY (tag_option_id)
+        REFERENCES tag_option (tag_option_id) ON DELETE CASCADE
+);
+CREATE INDEX ix_game_tag_option_tag_option_id ON game_tag_option (tag_option_id);
+
+-- ---------------------------------------------------------------------
+-- Mängude eksemplarid (füüsilised karbid)
+-- ---------------------------------------------------------------------
+
+CREATE TABLE game_unit (
+    game_unit_id          INTEGER GENERATED ALWAYS AS IDENTITY,
+    game_id               INTEGER NOT NULL,
+    game_unit_status_code code_text DEFAULT 'INACTIVE',
+    inventory_number      identifier_text,
+    condition_note        not_empty_text,
+    created_at            creation_time,
+    updated_at            TIMESTAMPTZ(0) NOT NULL DEFAULT CURRENT_TIMESTAMP(0),  -- seisundi või seisukorra viimane muutmine
+    CONSTRAINT pk_game_unit PRIMARY KEY (game_unit_id),
+    CONSTRAINT fk_game_unit_game FOREIGN KEY (game_id)
+        REFERENCES game (game_id),
+    CONSTRAINT fk_game_unit_game_unit_status FOREIGN KEY (game_unit_status_code)
+        REFERENCES game_unit_status (game_unit_status_code) ON UPDATE CASCADE,
+    CONSTRAINT chk_game_unit_updated_at_not_before_created_at CHECK (updated_at >= created_at)
+) WITH (fillfactor = 90);
+
+CREATE UNIQUE INDEX ak_game_unit_inventory_number ON game_unit (lower(inventory_number));
+CREATE INDEX ix_game_unit_game_id ON game_unit (game_id);
+CREATE INDEX ix_game_unit_game_unit_status_code ON game_unit (game_unit_status_code);
+
+-- ---------------------------------------------------------------------
+-- Broneeringud
+-- ---------------------------------------------------------------------
+
+CREATE TABLE booking (
+    booking_id          INTEGER GENERATED ALWAYS AS IDENTITY,
+    app_user_id         INTEGER NOT NULL,                     -- broneerija
+    booking_status_code code_text DEFAULT 'DRAFT',
+    rental_start        DATE,
+    rental_end          DATE,
+    is_delivery         BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Kontrollitud liiasus: ridade hindade summa, mida hoiab ajakohasena triger.
+    total_price         NUMERIC(8,2) NOT NULL DEFAULT 0,
+    -- Sündmuste ajahetked; 'infinity' = sündmust pole veel toimunud.
+    submitted_at        TIMESTAMPTZ(0) NOT NULL DEFAULT 'infinity',   -- mängija esitas
+    confirmed_at        TIMESTAMPTZ(0) NOT NULL DEFAULT 'infinity',   -- haldur kinnitas
+    issued_at           TIMESTAMPTZ(0) NOT NULL DEFAULT 'infinity',   -- mängud anti üle
+    returned_at         TIMESTAMPTZ(0) NOT NULL DEFAULT 'infinity',   -- mängud tagastati
+    created_at          creation_time,
+    CONSTRAINT pk_booking PRIMARY KEY (booking_id),
+    CONSTRAINT fk_booking_app_user FOREIGN KEY (app_user_id)
+        REFERENCES app_user (app_user_id),
+    CONSTRAINT fk_booking_booking_status FOREIGN KEY (booking_status_code)
+        REFERENCES booking_status (booking_status_code) ON UPDATE CASCADE,
+    CONSTRAINT chk_booking_rental_end_not_before_start CHECK (rental_end >= rental_start),
+    CONSTRAINT chk_booking_total_price_not_negative CHECK (total_price >= 0),
+    CONSTRAINT chk_booking_submitted_at_not_before_created_at CHECK (submitted_at >= created_at),
+    -- Sündmused toimuvad järjekorras: esitamine -> kinnitamine -> üleandmine -> tagastamine.
+    -- Kuna 'infinity' >= 'infinity', ei saa hilisem sündmus toimuda enne varasemat.
+    CONSTRAINT chk_booking_confirmed_at_not_before_submitted_at CHECK (confirmed_at >= submitted_at),
+    CONSTRAINT chk_booking_issued_at_not_before_confirmed_at CHECK (issued_at >= confirmed_at),
+    CONSTRAINT chk_booking_returned_at_not_before_issued_at CHECK (returned_at >= issued_at),
+    -- Seisund ja sündmuste ajahetked on kooskõlas.
+    CONSTRAINT chk_booking_status_submitted_at CHECK (
+        booking_status_code NOT IN ('SUBMITTED', 'CONFIRMED', 'ISSUED', 'RETURNED', 'REJECTED')
+        OR submitted_at <> 'infinity'),
+    CONSTRAINT chk_booking_status_confirmed_at CHECK (
+        booking_status_code NOT IN ('CONFIRMED', 'ISSUED', 'RETURNED') OR confirmed_at <> 'infinity'),
+    CONSTRAINT chk_booking_status_issued_at CHECK (
+        booking_status_code NOT IN ('ISSUED', 'RETURNED') OR issued_at <> 'infinity'),
+    CONSTRAINT chk_booking_status_returned_at CHECK (
+        booking_status_code <> 'RETURNED' OR returned_at <> 'infinity'),
+    -- Esitatud broneeringul on rendiperiood.
+    CONSTRAINT chk_booking_submitted_has_rental_period CHECK (
+        submitted_at = 'infinity' OR (rental_start IS NOT NULL AND rental_end IS NOT NULL)),
+    -- Esitatud kättetoimetamisega broneeringu kogusumma on vähemalt 20 eurot.
+    CONSTRAINT chk_booking_delivery_min_total_price CHECK (
+        submitted_at = 'infinity' OR NOT is_delivery OR total_price >= 20)
+) WITH (fillfactor = 90);
+
+CREATE INDEX ix_booking_app_user_id ON booking (app_user_id);
+CREATE INDEX ix_booking_booking_status_code ON booking (booking_status_code);
+-- Kasutajal on ülimalt üks ostukorv.
+CREATE UNIQUE INDEX ak_booking_one_draft_per_app_user ON booking (app_user_id)
+    WHERE booking_status_code = 'DRAFT';
+
+-- Broneeringu rida on broneeringu osa (kompositsioon): hüljatud ostukorvi kustutamisel kustuvad read (T40).
+-- Üks rida = üks eksemplar. Sama mängu mitu eksemplari = mitu sama mänguga rida.
+CREATE TABLE booking_line (
+    booking_line_id INTEGER GENERATED ALWAYS AS IDENTITY,
+    booking_id      INTEGER NOT NULL,
+    game_id         INTEGER NOT NULL,                         -- broneeritud mäng (ostukorvis eksemplari veel pole)
+    game_unit_id    INTEGER,                                  -- määratakse esitamisel
+    daily_price     NUMERIC(6,2),                             -- mängu hind esitamise hetkel
+    line_late_fee   NUMERIC(8,2) NOT NULL DEFAULT 0,          -- arvutatakse tagastamisel
+    CONSTRAINT pk_booking_line PRIMARY KEY (booking_line_id),
+    -- Sama eksemplar on broneeringus ülimalt üks kord (määramata eksemplaride NULL ei loe).
+    CONSTRAINT ak_booking_line_game_unit UNIQUE (booking_id, game_unit_id),
+    CONSTRAINT fk_booking_line_booking FOREIGN KEY (booking_id)
+        REFERENCES booking (booking_id) ON DELETE CASCADE,
+    CONSTRAINT fk_booking_line_game FOREIGN KEY (game_id)
+        REFERENCES game (game_id),
+    -- Et eksemplar on sama mängu oma (T37, T44), kontrollib triger trg_booking_line_game_unit_same_game.
+    CONSTRAINT fk_booking_line_game_unit FOREIGN KEY (game_unit_id)
+        REFERENCES game_unit (game_unit_id),
+    CONSTRAINT chk_booking_line_daily_price_positive CHECK (daily_price > 0),
+    CONSTRAINT chk_booking_line_line_late_fee_not_negative CHECK (line_late_fee >= 0)
+) WITH (fillfactor = 90);
+
+CREATE INDEX ix_booking_line_game_id ON booking_line (game_id);
+CREATE INDEX ix_booking_line_game_unit_id ON booking_line (game_unit_id);
+
+-- Eksemplari märge on eksemplari hooldusajaloo osa (kompositsioon).
+CREATE TABLE game_unit_note (
+    game_unit_note_id        INTEGER GENERATED ALWAYS AS IDENTITY,
+    game_unit_id             INTEGER NOT NULL,
+    game_unit_note_type_code code_text,
+    booking_line_id          INTEGER,                         -- rida, mille tagastamisel kahjustus avastati
+    description              not_empty_text NOT NULL,
+    created_at               creation_time,
+    CONSTRAINT pk_game_unit_note PRIMARY KEY (game_unit_note_id),
+    CONSTRAINT fk_game_unit_note_game_unit FOREIGN KEY (game_unit_id)
+        REFERENCES game_unit (game_unit_id) ON DELETE CASCADE,
+    CONSTRAINT fk_game_unit_note_game_unit_note_type FOREIGN KEY (game_unit_note_type_code)
+        REFERENCES game_unit_note_type (game_unit_note_type_code) ON UPDATE CASCADE,
+    -- Et rida puudutab sama eksemplari, kontrollib triger trg_game_unit_note_same_game_unit.
+    CONSTRAINT fk_game_unit_note_booking_line FOREIGN KEY (booking_line_id)
+        REFERENCES booking_line (booking_line_id)
+);
+
+CREATE INDEX ix_game_unit_note_game_unit_id ON game_unit_note (game_unit_id);
+CREATE INDEX ix_game_unit_note_game_unit_note_type_code ON game_unit_note (game_unit_note_type_code);
+CREATE INDEX ix_game_unit_note_booking_line_id ON game_unit_note (booking_line_id);
+
+COMMIT;
