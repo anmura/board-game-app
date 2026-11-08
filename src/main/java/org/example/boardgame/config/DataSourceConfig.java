@@ -28,6 +28,7 @@ public class DataSourceConfig {
     @ConfigurationProperties("spring.datasource.hikari")
     public HikariDataSource dataSource(DataSourceProperties dataSourceProperties,
                                        DatabaseInitProperties initProperties,
+                                       ExternalDataProperties externalDataProperties,
                                        ResourcePatternResolver resourceResolver,
                                        ObjectProvider<SshTunnel> sshTunnel) {
         // Creates the tunnel bean first, so the database is reachable below
@@ -39,6 +40,12 @@ public class DataSourceConfig {
                     dataSourceProperties.determinePassword(),
                     initProperties,
                     resourceResolver).initialize();
+            new ExternalDataLoader(
+                    dataSourceProperties.determineUrl(),
+                    dataSourceProperties.determineUsername(),
+                    dataSourceProperties.determinePassword(),
+                    externalDataProperties,
+                    resourceResolver).load();
         }
         return dataSourceProperties.initializeDataSourceBuilder().type(HikariDataSource.class).build();
     }

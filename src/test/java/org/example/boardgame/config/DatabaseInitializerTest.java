@@ -37,6 +37,8 @@ class DatabaseInitializerTest {
         registry.add("spring.datasource.url", DatabaseInitializerTest::url);
         registry.add("spring.datasource.username", () -> "postgres");
         registry.add("spring.datasource.password", () -> "postgres");
+        // A developer's .env must not make the tests connect to apex2
+        registry.add("app.database.external-data.enabled", () -> "false");
     }
 
     @AfterAll
@@ -208,6 +210,42 @@ class DatabaseInitializerTest {
                 WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v')""", Integer.class)).isZero();
         assertThat(student.queryForObject(
                 "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace", Integer.class)).isZero();
+    }
+
+    @Test
+    void externalPersonsLoadAsActivePlayers() {
+        // A local database plays apex2's testandmed; the foreign table reaches it through postgres_fdw.
+        jdbcTemplate.execute("CREATE DATABASE testandmed");
+        JdbcTemplate source = new JdbcTemplate(new DriverManagerDataSource(
+                postgres.getJdbcUrl("postgres", "testandmed"), "postgres", "postgres"));
+        source.execute("CREATE TABLE isik_jsonb (isik JSONB)");
+        source.update("""
+                INSERT INTO isik_jsonb (isik) VALUES
+                ('{"riik": "EST", "isikud": [
+                   {"eesnimi": "Uus", "perekonnanimi": "Mängija", "email": "uus@test.ee", "seisund": 1, "parool": "Salasona1"},
+                   {"eesnimi": "", "perekonnanimi": "Ainult", "email": "ainult@test.ee", "seisund": 1, "parool": "x"},
+                   {"eesnimi": "Surnud", "perekonnanimi": "Isik", "email": "surnud@test.ee", "seisund": 2, "parool": "x"},
+                   {"eesnimi": "Mari", "perekonnanimi": "Tamm", "email": "MARI.TAMM@lauamang.ee", "seisund": 1, "parool": "x"}]}'),
+                ('{"riik": "FIN", "isikud": [
+                   {"eesnimi": "Uus", "perekonnanimi": "Kordus", "email": "Uus@test.ee", "seisund": 1, "parool": "y"}]}')""");
+        jdbcTemplate.execute("CREATE DATABASE external_load");
+        String loadUrl = postgres.getJdbcUrl("postgres", "external_load");
+        initializer(loadUrl).initialize();
+        JdbcTemplate load = new JdbcTemplate(new DriverManagerDataSource(loadUrl, "postgres", "postgres"));
+        int usersBefore = load.queryForObject("SELECT count(*) FROM app_user", Integer.class);
+        ExternalDataLoader loader = new ExternalDataLoader(loadUrl, "postgres", "postgres",
+                new ExternalDataProperties(true, "classpath:db/external/load_testandmed.sql", "valine.isik_sisend",
+                        "localhost", String.valueOf(postgres.getPort()), "testandmed", "postgres", "it's secret"),
+                new PathMatchingResourcePatternResolver());
+
+        loader.load();
+        loader.load(); // second start: the foreign table exists, nothing is loaded again
+
+        assertThat(load.queryForObject("SELECT count(*) FROM app_user", Integer.class)).isEqualTo(usersBefore + 2);
+        assertThat(load.queryForObject("SELECT f_is_app_user_authenticated(?, ?, ?)", Boolean.class,
+                "uus@test.ee", "Salasona1", "PLAYER")).isTrue();
+        assertThat(load.queryForObject(
+                "SELECT given_name IS NULL FROM app_user WHERE email = 'ainult@test.ee'", Boolean.class)).isTrue();
     }
 
     private static String sqlState(Throwable e) {
