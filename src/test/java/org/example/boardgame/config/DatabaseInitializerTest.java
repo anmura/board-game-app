@@ -12,6 +12,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -48,7 +49,7 @@ class DatabaseInitializerTest {
         assertThat(jdbcTemplate.queryForObject("SELECT current_database()", String.class)).isEqualTo("board_game_test");
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM role", Integer.class)).isPositive();
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM pg_proc WHERE proname = 'f_authenticate_app_user'", Integer.class)).isEqualTo(1);
+                "SELECT count(*) FROM pg_proc WHERE proname = 'f_is_app_user_authenticated'", Integer.class)).isEqualTo(1);
     }
 
     @Test
@@ -73,15 +74,15 @@ class DatabaseInitializerTest {
 
     @Test
     void catalogViewsShowOnlyBookableGames() {
-        assertThat(jdbcTemplate.queryForList("SELECT game_code FROM v_catalog_game", String.class))
+        assertThat(jdbcTemplate.queryForList("SELECT game_code FROM catalog_game", String.class))
                 .containsExactlyInAnyOrder("CATAN", "CARC", "TTR-EU", "DIXIT", "CODENAMES", "PANDEMIC",
                         "7WONDERS", "AZUL", "ALIAS");
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM v_game_daily_availability WHERE free_unit_count > total_unit_count", Integer.class))
+                "SELECT count(*) FROM game_daily_availability WHERE free_unit_count > total_unit_count", Integer.class))
                 .isZero();
         assertThat(jdbcTemplate.queryForList(
-                "SELECT game_code FROM v_game_missing_required_tag", String.class)).contains("TFM");
-        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM v_booking_overdue", Integer.class)).isEqualTo(1);
+                "SELECT game_code FROM game_missing_required_tag", String.class)).contains("TFM");
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM overdue_booking", Integer.class)).isEqualTo(1);
     }
 
     @Test
@@ -101,15 +102,15 @@ class DatabaseInitializerTest {
     }
 
     @Test
-    void submitBookingFailsWhenNotEnoughFreeUnits() {
-        // Karl's abandoned cart: three Catan boxes on days when Liis has both active Catan units booked.
+    void submitBookingFailsWhenUnitIsAlreadyBooked() {
+        // Karl's abandoned cart gets a Catan box that Liis has already booked for these days.
         jdbcTemplate.update("""
                 UPDATE booking SET rental_start = CURRENT_DATE + 5, rental_end = CURRENT_DATE + 6
                 WHERE booking_status_code = 'DRAFT'
                   AND app_user_id = (SELECT app_user_id FROM app_user WHERE email = 'karl.saar@gmail.com')""");
         jdbcTemplate.update("""
-                INSERT INTO booking_line (booking_id, game_id)
-                SELECT booking_id, (SELECT game_id FROM game WHERE game_code = 'CATAN')
+                INSERT INTO booking_line (booking_id, game_unit_id)
+                SELECT booking_id, (SELECT game_unit_id FROM game_unit WHERE inventory_number = 'CATAN-001')
                 FROM booking
                 WHERE booking_status_code = 'DRAFT'
                   AND app_user_id = (SELECT app_user_id FROM app_user WHERE email = 'karl.saar@gmail.com')""");
@@ -122,6 +123,16 @@ class DatabaseInitializerTest {
     }
 
     @Test
+    void unitNoteIsUniquePerUnitAndTime() {
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                INSERT INTO game_unit_note (game_unit_id, game_unit_note_type_code, description, created_at)
+                SELECT game_unit_id, game_unit_note_type_code, 'Kordus', created_at
+                FROM game_unit_note
+                LIMIT 1"""))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23505"));
+    }
+
+    @Test
     void bookingStatusFollowsStateDiagram() {
         assertThatThrownBy(() -> jdbcTemplate.update(
                 "UPDATE booking SET booking_status_code = 'CONFIRMED' WHERE booking_status_code = 'RETURNED'"))
@@ -130,7 +141,7 @@ class DatabaseInitializerTest {
 
     @Test
     void authenticationChecksPasswordStatusAndRole() {
-        String sql = "SELECT f_authenticate_app_user(?, ?, ?)";
+        String sql = "SELECT f_is_app_user_authenticated(?, ?, ?)";
         // Mari is an admin and a player, Liis only a player, Peeter is blocked.
         assertThat(jdbcTemplate.queryForObject(sql, Boolean.class, "Mari.Tamm@lauamang.ee", "Parool123", "ADMIN")).isTrue();
         assertThat(jdbcTemplate.queryForObject(sql, Boolean.class, "mari.tamm@lauamang.ee", "Parool123", "PLAYER")).isTrue();
@@ -141,23 +152,62 @@ class DatabaseInitializerTest {
     }
 
     @Test
-    void migrationReplacesOldTwoParameterFunction() throws Exception {
-        jdbcTemplate.execute("""
-                CREATE FUNCTION f_authenticate_app_user(p_email app_user.email%TYPE, p_password TEXT)
-                RETURNS BOOLEAN LANGUAGE sql RETURN FALSE""");
-        String migration = Files.readString(Path.of("sql-tools/migrate_authenticate_role.sql"));
+    void totalPriceFollowsLinesAndRentalPeriod() {
+        Integer bookingId = jdbcTemplate.queryForObject("""
+                SELECT booking_id FROM booking INNER JOIN app_user USING (app_user_id)
+                WHERE email = 'liis.mets@gmail.com' AND booking_status_code = 'CONFIRMED'""", Integer.class);
+        // Two Catan boxes at 3.00 for three days.
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT total_price FROM booking WHERE booking_id = ?", BigDecimal.class, bookingId))
+                .isEqualByComparingTo("18.00");
+
+        Integer draftId = jdbcTemplate.queryForObject("""
+                SELECT booking_id FROM booking INNER JOIN app_user USING (app_user_id)
+                WHERE email = 'anna.lepp@hot.ee' AND booking_status_code = 'SUBMITTED'""", Integer.class);
+        jdbcTemplate.update("UPDATE booking_line SET line_late_fee = 1 WHERE booking_id = ?", draftId);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT total_price FROM booking WHERE booking_id = ?", BigDecimal.class, draftId))
+                .isEqualByComparingTo("9.00");
+    }
+
+    @Test
+    void publicHasNoPrivilegesButAppRoleUsesViewsAndOperations() {
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT has_function_privilege('public', 'f_trg_tag_immutable()', 'EXECUTE')", Boolean.class)).isFalse();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT has_table_privilege('postgres_app', 'catalog_game', 'SELECT')", Boolean.class)).isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT has_table_privilege('postgres_app', 'app_user', 'SELECT')", Boolean.class)).isFalse();
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT has_function_privilege('postgres_app',
+                    'f_submit_booking(integer, integer)', 'EXECUTE')""", Boolean.class)).isTrue();
+    }
+
+    @Test
+    void scriptsRunAsNonSuperuserAndResetRemovesEverything() throws Exception {
+        jdbcTemplate.execute("CREATE ROLE student LOGIN PASSWORD 'student'");
+        jdbcTemplate.execute("CREATE DATABASE student OWNER student");
+        String studentUrl = postgres.getJdbcUrl("student", "student");
+        new DatabaseInitializer(studentUrl, "student", "student",
+                new DatabaseInitProperties(true, "postgres", "classpath:db/init/*.sql", "app_user"),
+                new PathMatchingResourcePatternResolver()).initialize();
+        JdbcTemplate student = new JdbcTemplate(new DriverManagerDataSource(studentUrl, "student", "student"));
+        assertThat(student.queryForObject("SELECT count(*) FROM catalog_game", Integer.class)).isEqualTo(9);
+
         Properties props = new Properties();
-        props.setProperty("user", "postgres");
-        props.setProperty("password", "postgres");
+        props.setProperty("user", "student");
+        props.setProperty("password", "student");
         props.setProperty("preferQueryMode", "simple");
-        try (Connection connection = DriverManager.getConnection(url(), props);
+        try (Connection connection = DriverManager.getConnection(studentUrl, props);
              Statement statement = connection.createStatement()) {
-            statement.execute(migration);
+            statement.execute(Files.readString(Path.of("sql-tools/reset_database.sql")));
         }
 
-        assertThat(jdbcTemplate.queryForList(
-                "SELECT pronargs FROM pg_proc WHERE proname = 'f_authenticate_app_user'", Integer.class))
-                .containsExactly(3);
+        assertThat(student.queryForObject("""
+                SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v')""", Integer.class)).isZero();
+        assertThat(student.queryForObject(
+                "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace", Integer.class)).isZero();
     }
 
     private static String sqlState(Throwable e) {

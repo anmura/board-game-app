@@ -17,10 +17,10 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA extensions;
 -- Kasutaja tuvastamine
 -- ---------------------------------------------------------------------
 
-CREATE OR REPLACE FUNCTION f_authenticate_app_user(
+CREATE OR REPLACE FUNCTION f_is_app_user_authenticated(
     p_email     app_user.email%TYPE,
     p_password  TEXT,
-    p_role_code app_user_role.role_code%TYPE)
+    p_role_code role_assignment.role_code%TYPE)
 RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
@@ -29,14 +29,14 @@ SET search_path = public, pg_temp
 RETURN EXISTS (
     SELECT 1
     FROM app_user
-    INNER JOIN app_user_role ON app_user_role.app_user_id = app_user.app_user_id
+    INNER JOIN role_assignment ON role_assignment.app_user_id = app_user.app_user_id
     WHERE lower(app_user.email) = lower(p_email)
       AND app_user.app_user_status_code = 'ACTIVE'
       AND app_user.password_hash = extensions.crypt(p_password, app_user.password_hash)
-      AND app_user_role.role_code = p_role_code);
+      AND role_assignment.role_code = p_role_code);
 
-COMMENT ON FUNCTION f_authenticate_app_user(app_user.email%TYPE, TEXT, app_user_role.role_code%TYPE) IS
-'Kasutaja tuvastamine töökohta sisenemisel (kasutusjuht "Tuvasta kasutaja"). Tagastab TRUE, kui leidub
+COMMENT ON FUNCTION f_is_app_user_authenticated(app_user.email%TYPE, TEXT, role_assignment.role_code%TYPE) IS
+'OP1 Andmebaasioperatsiooni leping "Tuvasta kasutaja" töökohta sisenemisel. Tagastab TRUE, kui leidub
 aktiivne kasutaja, kelle e-post (tõstutundetult) ja parool sobivad ning kellel on töökoha roll
 (nt ADMIN halduri töökohas); muul juhul FALSE. Parooli võrreldakse bcrypt-räsiga (pgcrypto crypt),
 räsi ise rakendusse ei jõua. Andmeid ei muuda.';
@@ -64,7 +64,7 @@ BEGIN ATOMIC
 END;
 
 COMMENT ON FUNCTION f_activate_game(game.game_id%TYPE, game.updated_by_app_user_id%TYPE) IS
-'Andmebaasioperatsiooni leping "Aktiveeri mäng" (Mängude FAS).
+'OP2 Andmebaasioperatsiooni leping "Aktiveeri mäng" (Mängude FAS).
 Eeltingimused: mäng on seisundis ootel või mitteaktiivne; mängule on määratud kõigi aktiivsete
 kohustuslike siltide aktiivne valik. Järeltingimus: mäng on seisundis aktiivne, märgitud on muutja ja
 muutmise aeg. Eeltingimusi kontrollib triger trg_game_status_transition: kui need pole täidetud,
@@ -88,7 +88,7 @@ BEGIN ATOMIC
 END;
 
 COMMENT ON FUNCTION f_deactivate_game(game.game_id%TYPE, game.updated_by_app_user_id%TYPE) IS
-'Andmebaasioperatsiooni leping "Muuda mäng mitteaktiivseks" (Mängude FAS).
+'OP3 Andmebaasioperatsiooni leping "Muuda mäng mitteaktiivseks" (Mängude FAS).
 Eeltingimus: mäng on seisundis aktiivne. Järeltingimus: mäng on seisundis mitteaktiivne (kataloogis
 ei näidata, uusi broneeringuid ei saa teha), märgitud on muutja ja muutmise aeg. Eeltingimust
 kontrollib triger trg_game_status_transition: muust seisundist katkestatakse muudatus veaga.
@@ -111,13 +111,13 @@ BEGIN ATOMIC
 END;
 
 COMMENT ON FUNCTION f_end_game(game.game_id%TYPE, game.updated_by_app_user_id%TYPE) IS
-'Andmebaasioperatsiooni leping "Lõpeta mäng" (Mängude FAS).
+'OP4 Andmebaasioperatsiooni leping "Lõpeta mäng" (Mängude FAS).
 Eeltingimus: mäng on seisundis mitteaktiivne. Järeltingimus: mäng on seisundis lõpetatud (lõppseisund),
 märgitud on muutja ja muutmise aeg. Eeltingimust kontrollib triger trg_game_status_transition:
 muust seisundist katkestatakse muudatus veaga. Tagastab mängu id või NULL, kui mängu pole.';
 
--- Funktsioone saab käivitada ainult rakenduse roll (vt 07_security.sql).
-REVOKE EXECUTE ON FUNCTION f_authenticate_app_user(app_user.email%TYPE, TEXT, app_user_role.role_code%TYPE) FROM PUBLIC;
+-- Funktsioone saab käivitada ainult rakenduse roll (vt 08_security.sql).
+REVOKE EXECUTE ON FUNCTION f_is_app_user_authenticated(app_user.email%TYPE, TEXT, role_assignment.role_code%TYPE) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION f_activate_game(game.game_id%TYPE, game.updated_by_app_user_id%TYPE) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION f_deactivate_game(game.game_id%TYPE, game.updated_by_app_user_id%TYPE) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION f_end_game(game.game_id%TYPE, game.updated_by_app_user_id%TYPE) FROM PUBLIC;

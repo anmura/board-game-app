@@ -2,13 +2,13 @@
 -- Lauamängude rent: klassifikaatorite väärtused
 -- Käivita pärast 01_create_tables.sql.
 -- Koodid sisestab inimene (neid ei genereeri süsteem). Vaikimisi väärtused
--- tabelites viitavad koodidele UNCONFIRMED, PENDING, INACTIVE ja DRAFT.
+-- tabelites viitavad koodidele UNVERIFIED, PENDING, INACTIVE ja DRAFT.
 -- =====================================================================
 
 BEGIN;
 
 INSERT INTO app_user_status (app_user_status_code, name, description) VALUES
-    ('UNCONFIRMED', 'kinnitamata', 'Kasutaja on registreerunud, kuid pole e-posti aadressi kinnitanud'),
+    ('UNVERIFIED',  'kinnitamata', 'Kasutaja on registreerunud, kuid pole e-posti aadressi kinnitanud'),
     ('ACTIVE',      'aktiivne',    'Kasutaja saab süsteemi siseneda'),
     ('BLOCKED',     'blokeeritud', 'Haldur on kasutaja blokeerinud'),
     ('CLOSED',      'suletud',     'Kasutaja on oma konto sulgenud');
@@ -34,9 +34,9 @@ INSERT INTO game_unit_status (game_unit_status_code, name, description) VALUES
     ('CLOSED',   'lõpetatud',     'Eksemplar on kasutusest kõrvaldatud');
 
 INSERT INTO game_unit_note_type (game_unit_note_type_code, name, description) VALUES
-    ('PART_REPLACED', 'osa asendatud', 'Eksemplari osa on asendatud'),
+    ('REPLACED',      'osa asendatud', 'Eksemplari osa on asendatud'),
     ('DAMAGE',        'kahjustus',     'Eksemplaril on avastatud kahjustus'),
-    ('MISSING_PART',  'puuduv osa',    'Eksemplarist puudub osa');
+    ('MISSING',       'puuduv osa',    'Eksemplarist puudub osa');
 
 INSERT INTO booking_status (booking_status_code, name, description) VALUES
     ('DRAFT',     'koostamisel',    'Ostukorv, mida mängija veel koostab'),

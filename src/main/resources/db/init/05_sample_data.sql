@@ -27,15 +27,15 @@ VALUES ('ACTIVE', 'mari.tamm@lauamang.ee', 'Mari', 'Tamm', '+372 5123 4567',
         extensions.crypt('Parool123', extensions.gen_salt('bf', 10)), CURRENT_TIMESTAMP(0) - INTERVAL '35 days'),
        ('CLOSED', 'toomas.oja@gmail.com', 'Toomas', 'Oja', NULL,
         extensions.crypt('Parool123', extensions.gen_salt('bf', 10)), CURRENT_TIMESTAMP(0) - INTERVAL '30 days'),
-       ('UNCONFIRMED', 'kristi.kuusk@gmail.com', 'Kristi', 'Kuusk', NULL,
+       ('UNVERIFIED', 'kristi.kuusk@gmail.com', 'Kristi', 'Kuusk', NULL,
         extensions.crypt('Parool123', extensions.gen_salt('bf', 10)), CURRENT_TIMESTAMP(0) - INTERVAL '2 days');
 
 -- Kõik kasutajad on mängijad; Mari ja Jaan on lisaks haldurid.
-INSERT INTO app_user_role (app_user_id, role_code)
+INSERT INTO role_assignment (app_user_id, role_code)
 SELECT app_user_id, 'PLAYER'
 FROM app_user;
 
-INSERT INTO app_user_role (app_user_id, role_code)
+INSERT INTO role_assignment (app_user_id, role_code)
 SELECT app_user_id, 'ADMIN'
 FROM app_user
 WHERE email IN ('mari.tamm@lauamang.ee', 'jaan.kask@lauamang.ee');
@@ -44,7 +44,7 @@ WHERE email IN ('mari.tamm@lauamang.ee', 'jaan.kask@lauamang.ee');
 -- 2. Sildid ja valikud
 -- ---------------------------------------------------------------------
 
-INSERT INTO tag (tag_type_code, name, description, is_required, allows_multiple, sort_order)
+INSERT INTO tag (tag_type_code, name, description, is_required, is_multiple_choice, sort_order)
 VALUES ('LIST', 'Žanr', 'Mängu liik; mängul võib olla mitu žanri', TRUE, TRUE, 1),
        ('SCALE', 'Mängijate arv', 'Mitu mängijat saab korraga mängida (vahemik)', TRUE, TRUE, 2),
        ('SCALE', 'Raskusaste', 'Kui keeruline on reegleid õppida ja mängida', TRUE, FALSE, 3),
@@ -130,7 +130,7 @@ FROM (VALUES ('CATAN', 'https://pildid.lauamang.ee/catan-karp.jpg', 'Karp', 1),
          INNER JOIN game ON game.game_code = photo_data.game_code;
 
 -- Mängude sildi valikud (mängijate arv on vahemik, seega mitu valikut).
-INSERT INTO game_tag_option (game_id, tag_option_id)
+INSERT INTO game_characteristic (game_id, tag_option_id)
 SELECT game.game_id, tag_option.tag_option_id
 FROM (VALUES ('CATAN', 'Žanr', 'Strateegia'),
              ('CATAN', 'Žanr', 'Perekonnamäng'),
@@ -285,7 +285,7 @@ ON game.game_code = unit_data.game_code;
 
 -- Hooldusmärge, mis ei ole seotud broneeringuga.
 INSERT INTO game_unit_note (game_unit_id, game_unit_note_type_code, description, created_at)
-SELECT game_unit_id, 'MISSING_PART', 'Pärast inventuuri puudub üks tee tükk', CURRENT_TIMESTAMP(0) - INTERVAL '12 days'
+SELECT game_unit_id, 'MISSING', 'Pärast inventuuri puudub üks tee tükk', CURRENT_TIMESTAMP(0) - INTERVAL '12 days'
 FROM game_unit
 WHERE inventory_number = 'CATAN-003';
 
@@ -308,8 +308,8 @@ WHERE email = 'liis.mets@gmail.com'
     RETURNING booking_id
 INTO v_booking_id;
 
-INSERT INTO booking_line (booking_id, game_id, game_unit_id, daily_price)
-SELECT v_booking_id, game_unit.game_id, game_unit.game_unit_id, game.daily_price
+INSERT INTO booking_line (booking_id, game_unit_id, daily_price)
+SELECT v_booking_id, game_unit.game_unit_id, game.daily_price
 FROM game_unit
          INNER JOIN game USING (game_id)
 WHERE game_unit.inventory_number IN ('CATAN-001', 'DIXIT-001');
@@ -336,8 +336,8 @@ WHERE email = 'karl.saar@gmail.com'
     RETURNING booking_id
 INTO v_booking_id;
 
-INSERT INTO booking_line (booking_id, game_id, game_unit_id, daily_price)
-SELECT v_booking_id, game_unit.game_id, game_unit.game_unit_id, game.daily_price
+INSERT INTO booking_line (booking_id, game_unit_id, daily_price)
+SELECT v_booking_id, game_unit.game_unit_id, game.daily_price
 FROM game_unit
          INNER JOIN game USING (game_id)
 WHERE game_unit.inventory_number = 'CARC-001';
@@ -359,8 +359,8 @@ WHERE email = 'anna.lepp@hot.ee'
     RETURNING booking_id
 INTO v_booking_id;
 
-INSERT INTO booking_line (booking_id, game_id, game_unit_id, daily_price)
-SELECT v_booking_id, game_unit.game_id, game_unit.game_unit_id, game.daily_price
+INSERT INTO booking_line (booking_id, game_unit_id, daily_price)
+SELECT v_booking_id, game_unit.game_unit_id, game.daily_price
 FROM game_unit
          INNER JOIN game USING (game_id)
 WHERE game_unit.inventory_number IN ('PANDEMIC-001', '7WONDERS-001');
@@ -378,8 +378,8 @@ WHERE email = 'karl.saar@gmail.com'
     RETURNING booking_id
 INTO v_booking_id;
 
-INSERT INTO booking_line (booking_id, game_id, game_unit_id, daily_price)
-SELECT v_booking_id, game_unit.game_id, game_unit.game_unit_id, game.daily_price
+INSERT INTO booking_line (booking_id, game_unit_id, daily_price)
+SELECT v_booking_id, game_unit.game_unit_id, game.daily_price
 FROM game_unit
          INNER JOIN game USING (game_id)
 WHERE game_unit.inventory_number = 'TTR-EU-001';
@@ -397,8 +397,8 @@ WHERE email = 'liis.mets@gmail.com'
     RETURNING booking_id
 INTO v_booking_id;
 
-INSERT INTO booking_line (booking_id, game_id, game_unit_id, daily_price)
-SELECT v_booking_id, game_unit.game_id, game_unit.game_unit_id, game.daily_price
+INSERT INTO booking_line (booking_id, game_unit_id, daily_price)
+SELECT v_booking_id, game_unit.game_unit_id, game.daily_price
 FROM game_unit
          INNER JOIN game USING (game_id)
 WHERE game_unit.inventory_number IN ('CATAN-001', 'CATAN-002');
@@ -416,8 +416,8 @@ WHERE email = 'anna.lepp@hot.ee'
     RETURNING booking_id
 INTO v_booking_id;
 
-INSERT INTO booking_line (booking_id, game_id, game_unit_id, daily_price)
-SELECT v_booking_id, game_unit.game_id, game_unit.game_unit_id, game.daily_price
+INSERT INTO booking_line (booking_id, game_unit_id, daily_price)
+SELECT v_booking_id, game_unit.game_unit_id, game.daily_price
 FROM game_unit
          INNER JOIN game USING (game_id)
 WHERE game_unit.inventory_number = 'AZUL-001';
@@ -435,8 +435,8 @@ WHERE email = 'liis.mets@gmail.com'
     RETURNING booking_id
 INTO v_booking_id;
 
-INSERT INTO booking_line (booking_id, game_id, game_unit_id, daily_price)
-SELECT v_booking_id, game_unit.game_id, game_unit.game_unit_id, game.daily_price
+INSERT INTO booking_line (booking_id, game_unit_id, daily_price)
+SELECT v_booking_id, game_unit.game_unit_id, game.daily_price
 FROM game_unit
          INNER JOIN game USING (game_id)
 WHERE game_unit.inventory_number = 'ALIAS-001';
@@ -454,8 +454,8 @@ WHERE email = 'karl.saar@gmail.com'
     RETURNING booking_id
 INTO v_booking_id;
 
-INSERT INTO booking_line (booking_id, game_id, game_unit_id, daily_price)
-SELECT v_booking_id, game_unit.game_id, game_unit.game_unit_id, game.daily_price
+INSERT INTO booking_line (booking_id, game_unit_id, daily_price)
+SELECT v_booking_id, game_unit.game_unit_id, game.daily_price
 FROM game_unit
          INNER JOIN game USING (game_id)
 WHERE game_unit.inventory_number = 'CODENAMES-001';
@@ -473,14 +473,14 @@ SELECT app_user_id, CURRENT_DATE + 14, CURRENT_DATE + 16
 FROM app_user
 WHERE email = 'liis.mets@gmail.com';
 
-INSERT INTO booking_line (booking_id, game_id)
-SELECT booking.booking_id, game.game_id
+INSERT INTO booking_line (booking_id, game_unit_id)
+SELECT booking.booking_id, game_unit.game_unit_id
 FROM booking
          INNER JOIN app_user USING (app_user_id)
-         CROSS JOIN game
+         CROSS JOIN game_unit
 WHERE app_user.email = 'liis.mets@gmail.com'
   AND booking.booking_status_code = 'DRAFT'
-  AND game.game_code IN ('CODENAMES', 'AZUL');
+  AND game_unit.inventory_number IN ('CODENAMES-001', 'AZUL-002');
 
 -- 10) Karl: hüljatud ostukorv (loodud 20 päeva tagasi, T40 kustutab selle).
 INSERT INTO booking (app_user_id, created_at)
@@ -488,13 +488,13 @@ SELECT app_user_id, CURRENT_TIMESTAMP(0) - INTERVAL '20 days'
 FROM app_user
 WHERE email = 'karl.saar@gmail.com';
 
-INSERT INTO booking_line (booking_id, game_id)
-SELECT booking.booking_id, game.game_id
+INSERT INTO booking_line (booking_id, game_unit_id)
+SELECT booking.booking_id, game_unit.game_unit_id
 FROM booking
          INNER JOIN app_user USING (app_user_id)
-         CROSS JOIN game
+         CROSS JOIN game_unit
 WHERE app_user.email = 'karl.saar@gmail.com'
   AND booking.booking_status_code = 'DRAFT'
-  AND game.game_code = 'DIXIT';
+  AND game_unit.inventory_number = 'DIXIT-001';
 
 COMMIT;

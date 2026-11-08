@@ -20,55 +20,127 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    IF (OLD.booking_status_code, NEW.booking_status_code) NOT IN (
-            ('DRAFT',     'SUBMITTED'),
-            ('SUBMITTED', 'CONFIRMED'),
-            ('SUBMITTED', 'REJECTED'),
-            ('SUBMITTED', 'CANCELLED'),
-            ('CONFIRMED', 'ISSUED'),
-            ('CONFIRMED', 'CANCELLED'),
-            ('ISSUED',    'RETURNED')) THEN
-        RAISE EXCEPTION 'Broneeringu seisundit ei saa muuta: % -> %', OLD.booking_status_code, NEW.booking_status_code
-            USING ERRCODE = 'check_violation';
-    END IF;
-
-    -- Esitada saab ainult täieliku ostukorvi: vähemalt üks rida, igal real eksemplar
-    -- ja päevahind ning kõik mängud on aktiivsed.
-    IF NEW.booking_status_code = 'SUBMITTED' THEN
-        IF NOT EXISTS (SELECT 1 FROM booking_line WHERE booking_id = NEW.booking_id) THEN
-            RAISE EXCEPTION 'Broneeringut % ei saa esitada: ostukorv on tühi', NEW.booking_id
-                USING ERRCODE = 'check_violation';
-        END IF;
-        IF EXISTS (SELECT 1
-                   FROM booking_line
-                   INNER JOIN game ON game.game_id = booking_line.game_id
-                   WHERE booking_line.booking_id = NEW.booking_id
-                     AND (booking_line.game_unit_id IS NULL
-                          OR booking_line.daily_price IS NULL
-                          OR game.game_status_code <> 'ACTIVE')) THEN
-            RAISE EXCEPTION 'Broneeringut % ei saa esitada: igal real peab olema aktiivse mängu eksemplar ja hind', NEW.booking_id
-                USING ERRCODE = 'check_violation';
-        END IF;
-    END IF;
-    RETURN NEW;
+    RAISE EXCEPTION 'Broneeringu seisundi üleminek pole lubatud'
+        USING ERRCODE = 'check_violation',
+              CONSTRAINT = 'booking_status_transition',
+              DETAIL = concat('Broneering ', NEW.booking_id, ': ', OLD.booking_status_code, ' -> ', NEW.booking_status_code),
+              HINT = 'Vaata broneeringu seisundidiagrammi.';
 END;
 $$;
 
 COMMENT ON FUNCTION f_trg_booking_status_transition() IS
 'Broneeringu seisundi muutmise reeglid: 1) lubatud on ainult üleminekud koostamisel -> esitatud,
 esitatud -> kinnitatud | tagasi lükatud | tühistatud, kinnitatud -> väljastatud | tühistatud,
-väljastatud -> tagastatud; 2) esitada saab ainult broneeringu, millel on vähemalt üks rida ning igal
-real aktiivse mängu eksemplar ja päevahind. Muul juhul katkestab andmemuudatuse.';
+väljastatud -> tagastatud. Muul juhul katkestab andmemuudatuse.';
 
 CREATE TRIGGER trg_booking_status_transition
     BEFORE UPDATE OF booking_status_code ON booking
     FOR EACH ROW
-    WHEN (OLD.booking_status_code IS DISTINCT FROM NEW.booking_status_code)
+    WHEN (OLD.booking_status_code IS DISTINCT FROM NEW.booking_status_code
+          AND (OLD.booking_status_code, NEW.booking_status_code) NOT IN (
+              ('DRAFT', 'SUBMITTED'), ('SUBMITTED', 'CONFIRMED'), ('SUBMITTED', 'REJECTED'),
+              ('SUBMITTED', 'CANCELLED'), ('CONFIRMED', 'ISSUED'), ('CONFIRMED', 'CANCELLED'),
+              ('ISSUED', 'RETURNED')))
     EXECUTE FUNCTION f_trg_booking_status_transition();
 
 COMMENT ON TRIGGER trg_booking_status_transition ON booking IS
-'Kontrollib broneeringu seisundi muutmisel, et üleminek on seisundidiagrammis lubatud ja et esitatav
-broneering on täielik. Käivitub ainult siis, kui seisundi kood tegelikult muutub.';
+'Takistab broneeringu seisundi muutmist, kui üleminek pole seisundidiagrammis lubatud.';
+
+CREATE OR REPLACE FUNCTION f_trg_booking_submit_complete()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM booking_line WHERE booking_id = NEW.booking_id FOR SHARE) THEN
+        RAISE EXCEPTION 'Tühja ostukorvi ei saa esitada'
+            USING ERRCODE = 'check_violation',
+                  CONSTRAINT = 'booking_submit_complete',
+                  DETAIL = concat('Broneering ', NEW.booking_id),
+                  HINT = 'Lisa ostukorvi vähemalt üks mäng.';
+    END IF;
+    IF EXISTS (SELECT 1
+               FROM booking_line
+               INNER JOIN game_unit ON game_unit.game_unit_id = booking_line.game_unit_id
+               INNER JOIN game ON game.game_id = game_unit.game_id
+               WHERE booking_line.booking_id = NEW.booking_id
+                 AND (booking_line.daily_price IS NULL
+                      OR game_unit.game_unit_status_code <> 'ACTIVE'
+                      OR game.game_status_code <> 'ACTIVE')
+               FOR SHARE) THEN
+        RAISE EXCEPTION 'Mittetäielikku broneeringut ei saa esitada'
+            USING ERRCODE = 'check_violation',
+                  CONSTRAINT = 'booking_submit_complete',
+                  DETAIL = concat('Broneering ', NEW.booking_id),
+                  HINT = 'Igal real peab olema aktiivse mängu aktiivne eksemplar ja päevahind; kasuta f_submit_booking.';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+COMMENT ON FUNCTION f_trg_booking_submit_complete() IS
+'Ärireegel: esitada saab ainult broneeringu, millel on vähemalt üks rida ning igal real aktiivse mängu
+aktiivne eksemplar ja päevahind.';
+
+CREATE TRIGGER trg_booking_submit_complete
+    BEFORE UPDATE OF booking_status_code ON booking
+    FOR EACH ROW
+    WHEN (NEW.booking_status_code = 'SUBMITTED'
+          AND OLD.booking_status_code IS DISTINCT FROM NEW.booking_status_code)
+    EXECUTE FUNCTION f_trg_booking_submit_complete();
+
+COMMENT ON TRIGGER trg_booking_submit_complete ON booking IS
+'Kontrollib broneeringu esitamisel, et broneering on täielik. Käivitub ainult esitamisel.';
+
+CREATE OR REPLACE FUNCTION f_trg_booking_submit_units_free()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    -- Lukustame broneeringu eksemplarid, et kaks samaaegset esitamist ei saaks sama
+    -- eksemplari kattuvaks perioodiks.
+    PERFORM 1
+    FROM game_unit
+    INNER JOIN booking_line ON booking_line.game_unit_id = game_unit.game_unit_id
+    WHERE booking_line.booking_id = NEW.booking_id
+    FOR UPDATE OF game_unit;
+
+    IF EXISTS (SELECT 1
+               FROM booking_line AS this_line
+               INNER JOIN booking_line AS other_line
+                   ON other_line.game_unit_id = this_line.game_unit_id
+                  AND other_line.booking_id <> this_line.booking_id
+               INNER JOIN booking AS other_booking ON other_booking.booking_id = other_line.booking_id
+               WHERE this_line.booking_id = NEW.booking_id
+                 AND other_booking.booking_status_code IN ('SUBMITTED', 'CONFIRMED', 'ISSUED')
+                 AND daterange(other_booking.rental_start, other_booking.rental_end, '[]')
+                  && daterange(NEW.rental_start, NEW.rental_end, '[]')) THEN
+        RAISE EXCEPTION 'Eksemplar on sellel perioodil juba broneeritud'
+            USING ERRCODE = 'exclusion_violation',
+                  CONSTRAINT = 'booking_submit_units_free',
+                  DETAIL = concat('Broneering ', NEW.booking_id, ', periood ', NEW.rental_start, ' - ', NEW.rental_end),
+                  HINT = 'Vali muu rendiperiood või teine eksemplar.';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+COMMENT ON FUNCTION f_trg_booking_submit_units_free() IS
+'Ärireegel: esitada saab ainult broneeringu, mille kõik eksemplarid on kogu rendiperioodi vabad (pole
+teises esitatud, kinnitatud või väljastatud broneeringus). Lukustab enne kontrolli eksemplaride read.';
+
+CREATE TRIGGER trg_booking_submit_units_free
+    BEFORE UPDATE OF booking_status_code ON booking
+    FOR EACH ROW
+    WHEN (NEW.booking_status_code = 'SUBMITTED'
+          AND OLD.booking_status_code IS DISTINCT FROM NEW.booking_status_code)
+    EXECUTE FUNCTION f_trg_booking_submit_units_free();
+
+COMMENT ON TRIGGER trg_booking_submit_units_free ON booking IS
+'Kontrollib broneeringu esitamisel, et eksemplarid on rendiperioodil vabad. Käivitub ainult esitamisel.';
 
 -- ---------------------------------------------------------------------
 -- 2. Rendiperioodi saab muuta ainult ostukorvis
@@ -81,8 +153,11 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    RAISE EXCEPTION 'Broneeringu % rendiperioodi saab muuta ainult enne esitamist', OLD.booking_id
-        USING ERRCODE = 'check_violation';
+    RAISE EXCEPTION 'Rendiperioodi saab muuta ainult enne esitamist'
+        USING ERRCODE = 'check_violation',
+              CONSTRAINT = 'booking_period_draft_only',
+              DETAIL = concat('Broneering ', OLD.booking_id, ' on seisundis ', OLD.booking_status_code),
+              HINT = 'Tühista broneering ja esita uus.';
 END;
 $$;
 
@@ -106,7 +181,7 @@ COMMENT ON TRIGGER trg_booking_period_draft_only ON booking IS
 -- 3. Broneeringu reale määratav eksemplar
 -- ---------------------------------------------------------------------
 
-CREATE OR REPLACE FUNCTION f_trg_booking_line_game_unit_same_game()
+CREATE OR REPLACE FUNCTION f_trg_booking_line_game_unit_active()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -116,26 +191,28 @@ BEGIN
     IF NOT EXISTS (SELECT 1
                    FROM game_unit
                    WHERE game_unit_id = NEW.game_unit_id
-                     AND game_id = NEW.game_id
-                     AND game_unit_status_code = 'ACTIVE') THEN
-        RAISE EXCEPTION 'Eksemplar % ei ole mängu % aktiivne eksemplar', NEW.game_unit_id, NEW.game_id
-            USING ERRCODE = 'check_violation';
+                     AND game_unit_status_code = 'ACTIVE'
+                   FOR SHARE) THEN
+        RAISE EXCEPTION 'Broneerida saab ainult aktiivset eksemplari'
+            USING ERRCODE = 'check_violation',
+                  CONSTRAINT = 'booking_line_game_unit_active',
+                  DETAIL = concat('Eksemplar ', NEW.game_unit_id, ', broneering ', NEW.booking_id),
+                  HINT = 'Vali sama mängu teine, aktiivne eksemplar.';
     END IF;
     RETURN NEW;
 END;
 $$;
 
-COMMENT ON FUNCTION f_trg_booking_line_game_unit_same_game() IS
-'Ärireegel: broneeringu reale saab määrata ainult sama mängu aktiivse eksemplari (T37, T44).';
+COMMENT ON FUNCTION f_trg_booking_line_game_unit_active() IS
+'Ärireegel: broneeringu reale saab lisada ainult aktiivse eksemplari (T34, T44).';
 
-CREATE TRIGGER trg_booking_line_game_unit_same_game
-    BEFORE INSERT OR UPDATE OF game_unit_id, game_id ON booking_line
+CREATE TRIGGER trg_booking_line_game_unit_active
+    BEFORE INSERT OR UPDATE OF game_unit_id ON booking_line
     FOR EACH ROW
-    WHEN (NEW.game_unit_id IS NOT NULL)
-    EXECUTE FUNCTION f_trg_booking_line_game_unit_same_game();
+    EXECUTE FUNCTION f_trg_booking_line_game_unit_active();
 
-COMMENT ON TRIGGER trg_booking_line_game_unit_same_game ON booking_line IS
-'Kontrollib eksemplari määramisel, et eksemplar kuulub rea mängule ja on aktiivne.';
+COMMENT ON TRIGGER trg_booking_line_game_unit_active ON booking_line IS
+'Kontrollib eksemplari lisamisel või vahetamisel, et eksemplar on aktiivne.';
 
 -- ---------------------------------------------------------------------
 -- 4. Eksemplari märkus ja broneeringu rida puudutavad sama eksemplari
@@ -151,9 +228,13 @@ BEGIN
     IF NOT EXISTS (SELECT 1
                    FROM booking_line
                    WHERE booking_line_id = NEW.booking_line_id
-                     AND game_unit_id = NEW.game_unit_id) THEN
-        RAISE EXCEPTION 'Broneeringu rida % ei puuduta eksemplari %', NEW.booking_line_id, NEW.game_unit_id
-            USING ERRCODE = 'check_violation';
+                     AND game_unit_id = NEW.game_unit_id
+                   FOR SHARE) THEN
+        RAISE EXCEPTION 'Broneeringu rida ei puuduta märkuse eksemplari'
+            USING ERRCODE = 'check_violation',
+                  CONSTRAINT = 'game_unit_note_same_game_unit',
+                  DETAIL = concat('Broneeringu rida ', NEW.booking_line_id, ', eksemplar ', NEW.game_unit_id),
+                  HINT = 'Seo märkus selle broneeringu reaga, millel oli sama eksemplar.';
     END IF;
     RETURN NEW;
 END;
@@ -185,72 +266,37 @@ SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_rental_start booking.rental_start%TYPE;
-    v_line_count   INTEGER;
-    v_assigned     INTEGER;
 BEGIN
-    SELECT rental_start
-    INTO v_rental_start
+    SELECT rental_start INTO v_rental_start
     FROM booking
-    WHERE booking_id = p_booking_id
-      AND app_user_id = p_app_user_id
-      AND booking_status_code = 'DRAFT'
+    WHERE booking_id = p_booking_id AND app_user_id = p_app_user_id AND booking_status_code = 'DRAFT'
     FOR UPDATE;
 
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Kasutajal % pole ostukorvi %', p_app_user_id, p_booking_id
-            USING ERRCODE = 'no_data_found';
+        RAISE EXCEPTION 'Kasutajal pole sellist ostukorvi'
+            USING ERRCODE = 'no_data_found',
+                  CONSTRAINT = 'f_submit_booking',
+                  DETAIL = concat('Kasutaja ', p_app_user_id, ', broneering ', p_booking_id),
+                  HINT = 'Esitada saab ainult oma koostamisel olevat ostukorvi.';
     END IF;
-    IF v_rental_start IS NULL THEN
-        RAISE EXCEPTION 'Broneeringu % rendiperiood on määramata', p_booking_id
-            USING ERRCODE = 'check_violation';
-    END IF;
-    IF v_rental_start < CURRENT_DATE THEN
-        RAISE EXCEPTION 'Broneeringu % rendiperiood ei saa alata minevikus', p_booking_id
-            USING ERRCODE = 'check_violation';
+    IF v_rental_start IS NULL OR v_rental_start < CURRENT_DATE THEN
+        RAISE EXCEPTION 'Rendiperiood on määramata või algab minevikus'
+            USING ERRCODE = 'check_violation',
+                  CONSTRAINT = 'f_submit_booking',
+                  DETAIL = concat('Broneering ', p_booking_id, ', algus ', v_rental_start),
+                  HINT = 'Vali rendiperiood, mis algab täna või hiljem.';
     END IF;
 
-    SELECT count(*) INTO v_line_count FROM booking_line WHERE booking_id = p_booking_id;
-
-    -- Igale reale vaba aktiivne eksemplar: sama mängu read ja vabad eksemplarid
-    -- paaritatakse järjekorranumbri järgi.
-    WITH line AS (
-        SELECT booking_line_id,
-               game_id,
-               row_number() OVER (PARTITION BY game_id ORDER BY booking_line_id) AS rn
-        FROM booking_line
-        WHERE booking_id = p_booking_id),
-    this_booking AS (
-        SELECT rental_start, rental_end FROM booking WHERE booking_id = p_booking_id),
-    free_unit AS (
-        SELECT game_unit.game_unit_id,
-               game_unit.game_id,
-               row_number() OVER (PARTITION BY game_unit.game_id ORDER BY game_unit.game_unit_id) AS rn
-        FROM game_unit
-        CROSS JOIN this_booking
-        WHERE game_unit.game_id IN (SELECT game_id FROM line)
-          AND game_unit.game_unit_status_code = 'ACTIVE'
-          AND NOT EXISTS (
-              SELECT 1
-              FROM booking_line AS other_line
-              INNER JOIN booking AS other_booking ON other_booking.booking_id = other_line.booking_id
-              WHERE other_line.game_unit_id = game_unit.game_unit_id
-                AND other_booking.booking_status_code IN ('SUBMITTED', 'CONFIRMED', 'ISSUED')
-                AND daterange(other_booking.rental_start, other_booking.rental_end, '[]')
-                 && daterange(this_booking.rental_start, this_booking.rental_end, '[]')))
+    -- Päevahind fikseeritakse esitamise hetkel.
     UPDATE booking_line
-    SET game_unit_id = free_unit.game_unit_id,
-        daily_price = game.daily_price
-    FROM line
-    INNER JOIN free_unit ON free_unit.game_id = line.game_id AND free_unit.rn = line.rn
-    INNER JOIN game ON game.game_id = line.game_id
-    WHERE booking_line.booking_line_id = line.booking_line_id;
+    SET daily_price = game.daily_price
+    FROM game_unit
+    INNER JOIN game ON game.game_id = game_unit.game_id
+    WHERE booking_line.booking_id = p_booking_id
+      AND game_unit.game_unit_id = booking_line.game_unit_id;
 
-    GET DIAGNOSTICS v_assigned = ROW_COUNT;
-    IF v_assigned < v_line_count THEN
-        RAISE EXCEPTION 'Broneeringu % mängudele pole sellel perioodil piisavalt vabu eksemplare', p_booking_id
-            USING ERRCODE = 'exclusion_violation';
-    END IF;
-
+    -- Täielikkust ja eksemplaride vabadust kontrollivad trigerid
+    -- trg_booking_submit_complete ja trg_booking_submit_units_free.
     UPDATE booking
     SET booking_status_code = 'SUBMITTED',
         submitted_at = CURRENT_TIMESTAMP(0)
@@ -261,12 +307,12 @@ END;
 $$;
 
 COMMENT ON FUNCTION f_submit_booking(booking.booking_id%TYPE, booking.app_user_id%TYPE) IS
-'Andmebaasioperatsiooni leping "Esita broneering" (T37).
+'OP5 Andmebaasioperatsiooni leping "Esita broneering" (T37).
 Eeltingimused: broneering on kasutaja ostukorv (koostamisel), rendiperiood on määratud ega alga
-minevikus, igale reale leidub sama mängu aktiivne eksemplar, mis on kogu perioodi vaba.
-Järeltingimus: igale reale on määratud eksemplar ja mängu kehtiv päevahind, broneering on esitatud ja
-märgitud on esitamise aeg. Kui samal ajal võttis eksemplari teine tehing, katkestab triger
-trg_booking_line_unit_overlap muudatuse veaga exclusion_violation. Tagastab broneeringu id.';
+minevikus, igal real on aktiivse mängu aktiivne eksemplar, mis on kogu perioodi vaba.
+Järeltingimus: igale reale on fikseeritud mängu kehtiv päevahind, broneering on esitatud ja märgitud on
+esitamise aeg. Kui eksemplar on samal perioodil juba broneeritud, katkestab triger
+trg_booking_submit_units_free muudatuse veaga exclusion_violation. Tagastab broneeringu id.';
 
 REVOKE EXECUTE ON FUNCTION f_submit_booking(booking.booking_id%TYPE, booking.app_user_id%TYPE) FROM PUBLIC;
 
