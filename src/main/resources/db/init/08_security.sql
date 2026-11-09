@@ -22,7 +22,7 @@ END;
 $$;
 
 REVOKE USAGE ON DOMAIN code_text, identifier_text, short_name, person_name, not_empty_text,
-    money_amount, daily_price_amount, record_time, event_time, rental_date FROM PUBLIC;
+    money_amount, daily_price_amount, record_time, event_time, rental_date, sort_position FROM PUBLIC;
 
 -- Keel plpgsql kuulub superkasutajale; tavakasutaja jaoks jäetakse samm vahele.
 DO $$

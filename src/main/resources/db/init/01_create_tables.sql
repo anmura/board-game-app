@@ -69,6 +69,10 @@ CREATE DOMAIN event_time AS TIMESTAMPTZ(0) NOT NULL DEFAULT 'infinity'
 CREATE DOMAIN rental_date AS DATE
     CONSTRAINT chk_rental_date_range CHECK (VALUE >= '2025-01-01' AND VALUE < '2101-01-01');
 
+-- Järjekorranumber loendis (mängu pildid, sildid, sildi valikud): 1, 2, 3, ...
+CREATE DOMAIN sort_position AS SMALLINT NOT NULL
+    CONSTRAINT chk_sort_position_positive CHECK (VALUE >= 1);
+
 -- ---------------------------------------------------------------------
 -- Klassifikaatorid (seisundid ja liigid)
 -- Koodid sisestatakse failis 02_insert_classifiers.sql.
@@ -214,14 +218,13 @@ CREATE TABLE game_photo (
     game_id       INTEGER NOT NULL,
     image_url     VARCHAR(500) NOT NULL,
     caption       VARCHAR(200),
-    sort_order    SMALLINT NOT NULL,
+    sort_order    sort_position,
     CONSTRAINT pk_game_photo PRIMARY KEY (game_photo_id),
     CONSTRAINT ak_game_photo_sort_order UNIQUE (game_id, sort_order),
     CONSTRAINT fk_game_photo_game FOREIGN KEY (game_id)
         REFERENCES game (game_id) ON DELETE CASCADE,
     CONSTRAINT chk_game_photo_image_url_protocol CHECK (image_url ~* '^https?://[^[:space:]]+$'),
-    CONSTRAINT chk_game_photo_caption_not_empty CHECK (caption !~ '^[[:space:]]*$'),
-    CONSTRAINT chk_game_photo_sort_order_positive CHECK (sort_order >= 1)
+    CONSTRAINT chk_game_photo_caption_not_empty CHECK (caption !~ '^[[:space:]]*$')
 ) WITH (fillfactor = 90);
 
 CREATE TABLE tag (
@@ -231,12 +234,11 @@ CREATE TABLE tag (
     description     not_empty_text,
     is_required     BOOLEAN NOT NULL DEFAULT FALSE,
     is_multiple_choice BOOLEAN NOT NULL DEFAULT FALSE,
-    sort_order      SMALLINT NOT NULL,
+    sort_order      sort_position,
     is_active       BOOLEAN NOT NULL DEFAULT TRUE,
     CONSTRAINT pk_tag PRIMARY KEY (tag_id),
     CONSTRAINT fk_tag_tag_type FOREIGN KEY (tag_type_code)
         REFERENCES tag_type (tag_type_code) ON UPDATE CASCADE,
-    CONSTRAINT chk_tag_sort_order_positive CHECK (sort_order >= 1),
     -- Lipu (FLAG) korral on mängul ülimalt üks valik.
     CONSTRAINT chk_tag_flag_not_multiple CHECK (tag_type_code <> 'FLAG' OR is_multiple_choice = FALSE)
 ) WITH (fillfactor = 90);
@@ -248,13 +250,12 @@ CREATE TABLE tag_option (
     tag_option_id INTEGER GENERATED ALWAYS AS IDENTITY,
     tag_id        INTEGER NOT NULL,
     name          short_name,
-    sort_order    SMALLINT NOT NULL,
+    sort_order    sort_position,
     is_active     BOOLEAN NOT NULL DEFAULT TRUE,
     CONSTRAINT pk_tag_option PRIMARY KEY (tag_option_id),
     CONSTRAINT ak_tag_option_sort_order UNIQUE (tag_id, sort_order),   -- SCALE-sildil aste
     CONSTRAINT fk_tag_option_tag FOREIGN KEY (tag_id)
-        REFERENCES tag (tag_id) ON DELETE CASCADE,
-    CONSTRAINT chk_tag_option_sort_order_positive CHECK (sort_order >= 1)
+        REFERENCES tag (tag_id) ON DELETE CASCADE
 ) WITH (fillfactor = 90);
 CREATE UNIQUE INDEX ak_tag_option_name ON tag_option (tag_id, lower(name));
 

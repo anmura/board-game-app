@@ -171,6 +171,49 @@ class DatabaseInitializerTest {
     }
 
     @Test
+    void sortPositionDomainRejectsZero() {
+        assertThat(jdbcTemplate.queryForObject("SELECT 1::sort_position", Integer.class)).isEqualTo(1);
+        assertThatThrownBy(() -> jdbcTemplate.queryForObject("SELECT 0::sort_position", Integer.class))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"));
+        // No column repeats the domain's check (exercise 6: "once and only once")
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM pg_constraint WHERE conname LIKE 'chk_%sort_order%'", Integer.class)).isZero();
+    }
+
+    @Test
+    void dropDomainsScriptRemovesAllDomainsOnceTablesAreGone() throws Exception {
+        jdbcTemplate.execute("CREATE DATABASE domain_drop");
+        String dropUrl = postgres.getJdbcUrl("postgres", "domain_drop");
+        initializer(dropUrl).initialize();
+        JdbcTemplate drop = new JdbcTemplate(new DriverManagerDataSource(dropUrl, "postgres", "postgres"));
+        String script = Files.readString(Path.of("sql-tools/drop_domains.sql"));
+
+        // While tables use the domains, the script fails and keeps the data
+        assertThatThrownBy(() -> runSimple(dropUrl, script))
+                .satisfies(e -> assertThat(((SQLException) e).getSQLState()).isEqualTo("2BP01"));
+
+        drop.execute("""
+                DROP TABLE game_unit_note, booking_line, booking, game_unit, game_characteristic, tag_option, tag,
+                    game_photo, game, role_assignment, app_user, app_user_status, role, game_status, tag_type,
+                    game_unit_status, game_unit_note_type, booking_status CASCADE""");
+        runSimple(dropUrl, script);
+        assertThat(drop.queryForObject(
+                "SELECT count(*) FROM pg_type WHERE typtype = 'd' AND typnamespace = 'public'::regnamespace",
+                Integer.class)).isZero();
+    }
+
+    private static void runSimple(String url, String sql) throws SQLException {
+        Properties props = new Properties();
+        props.setProperty("user", "postgres");
+        props.setProperty("password", "postgres");
+        props.setProperty("preferQueryMode", "simple");
+        try (Connection connection = DriverManager.getConnection(url, props);
+             Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        }
+    }
+
+    @Test
     void authenticationChecksPasswordStatusAndRole() {
         String sql = "SELECT f_is_app_user_authenticated(?, ?, ?)";
         // Mari is an admin and a player, Liis only a player, Peeter is blocked.
