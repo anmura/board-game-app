@@ -23,7 +23,7 @@ BEGIN
     RAISE EXCEPTION 'Broneeringu seisundi üleminek pole lubatud'
         USING ERRCODE = 'check_violation',
               CONSTRAINT = 'booking_status_transition',
-              DETAIL = concat('Broneering ', NEW.booking_id, ': ', OLD.booking_status_code, ' -> ', NEW.booking_status_code),
+              DETAIL = format('Broneering %s: %s -> %s', NEW.booking_id, OLD.booking_status_code, NEW.booking_status_code),
               HINT = 'Vaata broneeringu seisundidiagrammi.';
 END;
 $$;
@@ -57,7 +57,7 @@ BEGIN
         RAISE EXCEPTION 'Tühja ostukorvi ei saa esitada'
             USING ERRCODE = 'check_violation',
                   CONSTRAINT = 'booking_submit_complete',
-                  DETAIL = concat('Broneering ', NEW.booking_id),
+                  DETAIL = format('Broneering %s', NEW.booking_id),
                   HINT = 'Lisa ostukorvi vähemalt üks mäng.';
     END IF;
     IF EXISTS (SELECT 1
@@ -72,7 +72,7 @@ BEGIN
         RAISE EXCEPTION 'Mittetäielikku broneeringut ei saa esitada'
             USING ERRCODE = 'check_violation',
                   CONSTRAINT = 'booking_submit_complete',
-                  DETAIL = concat('Broneering ', NEW.booking_id),
+                  DETAIL = format('Broneering %s', NEW.booking_id),
                   HINT = 'Igal real peab olema aktiivse mängu aktiivne eksemplar ja päevahind; kasuta f_submit_booking.';
     END IF;
     RETURN NEW;
@@ -121,7 +121,7 @@ BEGIN
         RAISE EXCEPTION 'Eksemplar on sellel perioodil juba broneeritud'
             USING ERRCODE = 'exclusion_violation',
                   CONSTRAINT = 'booking_submit_units_free',
-                  DETAIL = concat('Broneering ', NEW.booking_id, ', periood ', NEW.rental_start, ' - ', NEW.rental_end),
+                  DETAIL = format('Broneering %s, periood %s - %s', NEW.booking_id, NEW.rental_start, NEW.rental_end),
                   HINT = 'Vali muu rendiperiood või teine eksemplar.';
     END IF;
     RETURN NEW;
@@ -156,7 +156,7 @@ BEGIN
     RAISE EXCEPTION 'Rendiperioodi saab muuta ainult enne esitamist'
         USING ERRCODE = 'check_violation',
               CONSTRAINT = 'booking_period_draft_only',
-              DETAIL = concat('Broneering ', OLD.booking_id, ' on seisundis ', OLD.booking_status_code),
+              DETAIL = format('Broneering %s on seisundis %s', OLD.booking_id, OLD.booking_status_code),
               HINT = 'Tühista broneering ja esita uus.';
 END;
 $$;
@@ -196,7 +196,7 @@ BEGIN
         RAISE EXCEPTION 'Broneerida saab ainult aktiivset eksemplari'
             USING ERRCODE = 'check_violation',
                   CONSTRAINT = 'booking_line_game_unit_active',
-                  DETAIL = concat('Eksemplar ', NEW.game_unit_id, ', broneering ', NEW.booking_id),
+                  DETAIL = format('Eksemplar %s, broneering %s', NEW.game_unit_id, NEW.booking_id),
                   HINT = 'Vali sama mängu teine, aktiivne eksemplar.';
     END IF;
     RETURN NEW;
@@ -233,7 +233,7 @@ BEGIN
         RAISE EXCEPTION 'Broneeringu rida ei puuduta märkuse eksemplari'
             USING ERRCODE = 'check_violation',
                   CONSTRAINT = 'game_unit_note_same_game_unit',
-                  DETAIL = concat('Broneeringu rida ', NEW.booking_line_id, ', eksemplar ', NEW.game_unit_id),
+                  DETAIL = format('Broneeringu rida %s, eksemplar %s', NEW.booking_line_id, NEW.game_unit_id),
                   HINT = 'Seo märkus selle broneeringu reaga, millel oli sama eksemplar.';
     END IF;
     RETURN NEW;
@@ -276,14 +276,14 @@ BEGIN
         RAISE EXCEPTION 'Kasutajal pole sellist ostukorvi'
             USING ERRCODE = 'no_data_found',
                   CONSTRAINT = 'f_submit_booking',
-                  DETAIL = concat('Kasutaja ', p_app_user_id, ', broneering ', p_booking_id),
+                  DETAIL = format('Kasutaja %s, broneering %s', p_app_user_id, p_booking_id),
                   HINT = 'Esitada saab ainult oma koostamisel olevat ostukorvi.';
     END IF;
     IF v_rental_start IS NULL OR v_rental_start < CURRENT_DATE THEN
         RAISE EXCEPTION 'Rendiperiood on määramata või algab minevikus'
             USING ERRCODE = 'check_violation',
                   CONSTRAINT = 'f_submit_booking',
-                  DETAIL = concat('Broneering ', p_booking_id, ', algus ', v_rental_start),
+                  DETAIL = format('Broneering %s, algus %s', p_booking_id, v_rental_start),
                   HINT = 'Vali rendiperiood, mis algab täna või hiljem.';
     END IF;
 

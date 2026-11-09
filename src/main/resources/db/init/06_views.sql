@@ -118,8 +118,8 @@ Broneerijat ei näidata.';
 CREATE OR REPLACE VIEW overdue_booking WITH (security_barrier) AS
 SELECT booking.booking_id,
        booking.app_user_id,
-       app_user.given_name AS borrower_given_name,
-       app_user.family_name AS borrower_family_name,
+       -- Üks nimeosadest võib puududa; concat_ws jätab puuduva osa ja liigse tühiku välja.
+       concat_ws(' ', app_user.given_name, app_user.family_name) AS borrower_name,
        app_user.email AS borrower_email,
        app_user.phone AS borrower_phone,
        booking.rental_start,

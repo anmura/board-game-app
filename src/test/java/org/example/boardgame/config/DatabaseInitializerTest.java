@@ -142,6 +142,35 @@ class DatabaseInitializerTest {
     }
 
     @Test
+    void everyRaisedExceptionHasFormattedDetail() {
+        // Same pattern as the Design Checker query "Missing dynamic values in exception details"
+        assertThat(jdbcTemplate.queryForList("""
+                SELECT proname FROM pg_proc
+                WHERE pronamespace = 'public'::regnamespace
+                  AND prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
+                  AND prosrc ~* 'RAISE[[:space:]]+EXCEPTION(?![^;]*\\yDETAIL\\y[^'';]*''[^'']*%)'""",
+                String.class)).isEmpty();
+    }
+
+    @Test
+    void stringConcatenationUsesOneMethod() {
+        // Design Checker "Inconsistent usage of string concatenation methods": exactly one of
+        // concat()/concat_ws() and || is used in views and routines (format() does not count).
+        String definitions = """
+                SELECT pg_get_viewdef(oid, TRUE) AS def FROM pg_class
+                WHERE relnamespace = 'public'::regnamespace AND relkind IN ('v', 'm')
+                UNION ALL
+                SELECT pg_get_functiondef(oid) FROM pg_proc
+                WHERE pronamespace = 'public'::regnamespace AND prokind <> 'a'""";
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM (" + definitions + ") d "
+                + "WHERE def ~* '[[:space:]](concat|concat_ws)[[:space:]]*[(]'", Integer.class)).isPositive();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM (" + definitions + ") d "
+                + "WHERE def ~ '\\|\\|'", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT borrower_name FROM overdue_booking", String.class)).isNotBlank();
+    }
+
+    @Test
     void authenticationChecksPasswordStatusAndRole() {
         String sql = "SELECT f_is_app_user_authenticated(?, ?, ?)";
         // Mari is an admin and a player, Liis only a player, Peeter is blocked.

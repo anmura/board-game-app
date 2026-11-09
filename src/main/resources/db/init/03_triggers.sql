@@ -22,7 +22,7 @@ BEGIN
     RAISE EXCEPTION 'Mängu seisundi üleminek pole lubatud'
         USING ERRCODE = 'check_violation',
               CONSTRAINT = 'game_status_transition',
-              DETAIL = concat('Mäng ', NEW.game_id, ': ', OLD.game_status_code, ' -> ', NEW.game_status_code),
+              DETAIL = format('Mäng %s: %s -> %s', NEW.game_id, OLD.game_status_code, NEW.game_status_code),
               HINT = 'Lubatud: PENDING -> ACTIVE, ACTIVE -> INACTIVE, INACTIVE -> ACTIVE, INACTIVE -> CLOSED';
 END;
 $$;
@@ -69,7 +69,7 @@ BEGIN
         RAISE EXCEPTION 'Mängul puudub kohustusliku sildi valik'
             USING ERRCODE = 'check_violation',
                   CONSTRAINT = 'game_activation_required_tags',
-                  DETAIL = concat('Mäng ', NEW.game_id),
+                  DETAIL = format('Mäng %s', NEW.game_id),
                   HINT = 'Määra mängule kõigi kohustuslike siltide valikud (vt vaade game_missing_required_tag).';
     END IF;
     RETURN NEW;
@@ -100,7 +100,7 @@ BEGIN
     RAISE EXCEPTION 'Kustutada saab ainult ootel mängu'
         USING ERRCODE = 'check_violation',
               CONSTRAINT = 'game_delete_pending_only',
-              DETAIL = concat('Mäng ', OLD.game_id, ' on seisundis ', OLD.game_status_code),
+              DETAIL = format('Mäng %s on seisundis %s', OLD.game_id, OLD.game_status_code),
               HINT = 'Kataloogis olnud mäng muudetakse mitteaktiivseks ja lõpetatakse.';
 END;
 $$;
@@ -149,7 +149,7 @@ BEGIN
         RAISE EXCEPTION 'Eksemplar on sellel perioodil juba broneeritud'
             USING ERRCODE = 'exclusion_violation',
                   CONSTRAINT = 'booking_line_unit_overlap',
-                  DETAIL = concat('Eksemplar ', NEW.game_unit_id, ', broneering ', NEW.booking_id),
+                  DETAIL = format('Eksemplar %s, broneering %s', NEW.game_unit_id, NEW.booking_id),
                   HINT = 'Vali teine eksemplar või muu rendiperiood.';
     END IF;
     RETURN NEW;
@@ -302,7 +302,7 @@ BEGIN
         RAISE EXCEPTION 'Süsteemis peab jääma vähemalt üks aktiivne haldur'
             USING ERRCODE = 'check_violation',
                   CONSTRAINT = 'app_user_role_assignment_last_active_admin',
-                  DETAIL = concat('Kasutaja ', OLD.app_user_id, ' on viimane aktiivne haldur (', TG_OP, ' tabelis ', TG_TABLE_NAME, ')'),
+                  DETAIL = format('Kasutaja %s on viimane aktiivne haldur (%s tabelis %s)', OLD.app_user_id, TG_OP, TG_TABLE_NAME),
                   HINT = 'Anna enne halduri roll mõnele teisele aktiivsele kasutajale.';
     END IF;
 
@@ -349,7 +349,7 @@ BEGIN
     RAISE EXCEPTION 'Sildi andmeid ei saa pärast lisamist muuta'
         USING ERRCODE = 'check_violation',
               CONSTRAINT = 'tag_tag_option_immutable',
-              DETAIL = concat('Tabel ', TG_TABLE_NAME, ', rida ', to_jsonb(OLD)),
+              DETAIL = format('Tabel %s, rida %s', TG_TABLE_NAME, to_jsonb(OLD)),
               HINT = 'Muuta saab ainult aktiivsust; vale silt deaktiveeri ja loo uus.';
 END;
 $$;
@@ -388,7 +388,7 @@ BEGIN
     RAISE EXCEPTION 'Aktiivset silti ei saa kustutada'
         USING ERRCODE = 'check_violation',
               CONSTRAINT = 'tag_delete_inactive_only',
-              DETAIL = concat('Silt ', OLD.tag_id, ' (', OLD.name, ')'),
+              DETAIL = format('Silt %s (%s)', OLD.tag_id, OLD.name),
               HINT = 'Muuda silt enne mitteaktiivseks.';
 END;
 $$;
@@ -430,7 +430,7 @@ BEGIN
         RAISE EXCEPTION 'Lipul saab olla ainult üks valik'
             USING ERRCODE = 'unique_violation',
                   CONSTRAINT = 'tag_option_flag_single',
-                  DETAIL = concat('Silt ', NEW.tag_id, ', uus valik ', NEW.name),
+                  DETAIL = format('Silt %s, uus valik %s', NEW.tag_id, NEW.name),
                   HINT = 'Lipu ainus valik on "Jah".';
     END IF;
     RETURN NEW;
@@ -473,7 +473,7 @@ BEGIN
         RAISE EXCEPTION 'Mängule ei saa määrata mitteaktiivset valikut'
             USING ERRCODE = 'check_violation',
                   CONSTRAINT = 'game_characteristic_rules',
-                  DETAIL = concat('Mäng ', NEW.game_id, ', valik ', NEW.tag_option_id),
+                  DETAIL = format('Mäng %s, valik %s', NEW.game_id, NEW.tag_option_id),
                   HINT = 'Nii valik kui ka selle silt peavad olema aktiivsed.';
     END IF;
 
@@ -491,7 +491,7 @@ BEGIN
         RAISE EXCEPTION 'Mängul saab selle sildi kohta olla ainult üks valik'
             USING ERRCODE = 'unique_violation',
                   CONSTRAINT = 'game_characteristic_rules',
-                  DETAIL = concat('Mäng ', NEW.game_id, ', valik ', NEW.tag_option_id),
+                  DETAIL = format('Mäng %s, valik %s', NEW.game_id, NEW.tag_option_id),
                   HINT = 'Eemalda enne sama sildi teine valik.';
     END IF;
     RETURN NEW;
