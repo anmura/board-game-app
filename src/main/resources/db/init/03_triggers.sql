@@ -603,20 +603,20 @@ COMMENT ON FUNCTION f_trg_tag_immutable() IS
 peavad jääma kehtivaks. Lubatud on ainult aktiivsuse (is_active) muutmine.';
 
 CREATE TRIGGER trg_tag_immutable
-    BEFORE UPDATE OF tag_type_code, name, description, is_required, is_multiple_choice, sort_order ON tag
+    BEFORE UPDATE OF tag_type_code, tag_name, description, is_required, is_multiple_choice, sort_order ON tag
     FOR EACH ROW
-    WHEN ((OLD.tag_type_code, OLD.name, OLD.description, OLD.is_required, OLD.is_multiple_choice, OLD.sort_order)
+    WHEN ((OLD.tag_type_code, OLD.tag_name, OLD.description, OLD.is_required, OLD.is_multiple_choice, OLD.sort_order)
           IS DISTINCT FROM
-          (NEW.tag_type_code, NEW.name, NEW.description, NEW.is_required, NEW.is_multiple_choice, NEW.sort_order))
+          (NEW.tag_type_code, NEW.tag_name, NEW.description, NEW.is_required, NEW.is_multiple_choice, NEW.sort_order))
     EXECUTE FUNCTION f_trg_tag_immutable();
 
 COMMENT ON TRIGGER trg_tag_immutable ON tag IS
 'Takistab sildi andmete muutmist. Käivitub ainult siis, kui mõni muu veerg kui is_active tegelikult muutub.';
 
 CREATE TRIGGER trg_tag_option_immutable
-    BEFORE UPDATE OF tag_id, name, sort_order ON tag_option
+    BEFORE UPDATE OF tag_id, tag_option_name, sort_order ON tag_option
     FOR EACH ROW
-    WHEN ((OLD.tag_id, OLD.name, OLD.sort_order) IS DISTINCT FROM (NEW.tag_id, NEW.name, NEW.sort_order))
+    WHEN ((OLD.tag_id, OLD.tag_option_name, OLD.sort_order) IS DISTINCT FROM (NEW.tag_id, NEW.tag_option_name, NEW.sort_order))
     EXECUTE FUNCTION f_trg_tag_immutable();
 
 COMMENT ON TRIGGER trg_tag_option_immutable ON tag_option IS
@@ -632,7 +632,7 @@ BEGIN
     RAISE EXCEPTION 'Aktiivset silti ei saa kustutada'
         USING ERRCODE = 'check_violation',
               CONSTRAINT = 'tag_delete_inactive_only',
-              DETAIL = format('Silt %s (%s)', OLD.tag_id, OLD.name),
+              DETAIL = format('Silt %s (%s)', OLD.tag_id, OLD.tag_name),
               HINT = 'Muuda silt enne mitteaktiivseks.';
 END;
 $$;
@@ -674,7 +674,7 @@ BEGIN
         RAISE EXCEPTION 'Lipul saab olla ainult üks valik'
             USING ERRCODE = 'unique_violation',
                   CONSTRAINT = 'tag_option_flag_single',
-                  DETAIL = format('Silt %s, uus valik %s', NEW.tag_id, NEW.name),
+                  DETAIL = format('Silt %s, uus valik %s', NEW.tag_id, NEW.tag_option_name),
                   HINT = 'Lipu ainus valik on "Jah".';
     END IF;
     RETURN NEW;

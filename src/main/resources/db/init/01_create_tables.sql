@@ -80,59 +80,59 @@ CREATE DOMAIN sort_position AS SMALLINT NOT NULL
 
 CREATE TABLE app_user_status (
     app_user_status_code code_text,
-    name                 short_name,
+    app_user_status_name short_name,
     description          not_empty_text,
     CONSTRAINT pk_app_user_status PRIMARY KEY (app_user_status_code)
 ) WITH (fillfactor = 90);
-CREATE UNIQUE INDEX ak_app_user_status_name ON app_user_status (lower(name));
+CREATE UNIQUE INDEX ak_app_user_status_name ON app_user_status (lower(app_user_status_name));
 
-CREATE TABLE role (
+CREATE TABLE user_role (
     role_code   code_text,
-    name        short_name,
+    role_name   short_name,
     description not_empty_text,
-    CONSTRAINT pk_role PRIMARY KEY (role_code)
+    CONSTRAINT pk_user_role PRIMARY KEY (role_code)
 ) WITH (fillfactor = 90);
-CREATE UNIQUE INDEX ak_role_name ON role (lower(name));
+CREATE UNIQUE INDEX ak_user_role_name ON user_role (lower(role_name));
 
 CREATE TABLE game_status (
     game_status_code code_text,
-    name             short_name,
+    game_status_name short_name,
     description      not_empty_text,
     CONSTRAINT pk_game_status PRIMARY KEY (game_status_code)
 ) WITH (fillfactor = 90);
-CREATE UNIQUE INDEX ak_game_status_name ON game_status (lower(name));
+CREATE UNIQUE INDEX ak_game_status_name ON game_status (lower(game_status_name));
 
 CREATE TABLE tag_type (
     tag_type_code code_text,
-    name          short_name,
+    tag_type_name short_name,
     description   not_empty_text,
     CONSTRAINT pk_tag_type PRIMARY KEY (tag_type_code)
 ) WITH (fillfactor = 90);
-CREATE UNIQUE INDEX ak_tag_type_name ON tag_type (lower(name));
+CREATE UNIQUE INDEX ak_tag_type_name ON tag_type (lower(tag_type_name));
 
 CREATE TABLE game_unit_status (
     game_unit_status_code code_text,
-    name                  short_name,
+    game_unit_status_name short_name,
     description           not_empty_text,
     CONSTRAINT pk_game_unit_status PRIMARY KEY (game_unit_status_code)
 ) WITH (fillfactor = 90);
-CREATE UNIQUE INDEX ak_game_unit_status_name ON game_unit_status (lower(name));
+CREATE UNIQUE INDEX ak_game_unit_status_name ON game_unit_status (lower(game_unit_status_name));
 
 CREATE TABLE game_unit_note_type (
     game_unit_note_type_code code_text,
-    name                     short_name,
+    game_unit_note_type_name short_name,
     description              not_empty_text,
     CONSTRAINT pk_game_unit_note_type PRIMARY KEY (game_unit_note_type_code)
 ) WITH (fillfactor = 90);
-CREATE UNIQUE INDEX ak_game_unit_note_type_name ON game_unit_note_type (lower(name));
+CREATE UNIQUE INDEX ak_game_unit_note_type_name ON game_unit_note_type (lower(game_unit_note_type_name));
 
 CREATE TABLE booking_status (
     booking_status_code code_text,
-    name                short_name,
+    booking_status_name short_name,
     description         not_empty_text,
     CONSTRAINT pk_booking_status PRIMARY KEY (booking_status_code)
 ) WITH (fillfactor = 90);
-CREATE UNIQUE INDEX ak_booking_status_name ON booking_status (lower(name));
+CREATE UNIQUE INDEX ak_booking_status_name ON booking_status (lower(booking_status_name));
 
 -- ---------------------------------------------------------------------
 -- Kasutajad
@@ -176,8 +176,8 @@ CREATE TABLE role_assignment (
     -- koos temaga kustuvad tema rollid.
     CONSTRAINT fk_role_assignment_app_user FOREIGN KEY (app_user_id)
         REFERENCES app_user (app_user_id) ON DELETE CASCADE,
-    CONSTRAINT fk_role_assignment_role FOREIGN KEY (role_code)
-        REFERENCES role (role_code) ON UPDATE CASCADE
+    CONSTRAINT fk_role_assignment_user_role FOREIGN KEY (role_code)
+        REFERENCES user_role (role_code) ON UPDATE CASCADE
 ) WITH (fillfactor = 90);
 CREATE INDEX ix_role_assignment_role_code ON role_assignment (role_code);
 
@@ -189,7 +189,7 @@ CREATE TABLE game (
     game_id                INTEGER GENERATED ALWAYS AS IDENTITY,
     game_status_code       code_text DEFAULT 'PENDING',
     game_code              identifier_text,
-    name                   VARCHAR(100) NOT NULL,
+    game_name              VARCHAR(100) NOT NULL,
     description            not_empty_text,
     daily_price            daily_price_amount NOT NULL,
     release_year           SMALLINT,
@@ -204,7 +204,7 @@ CREATE TABLE game (
         REFERENCES app_user (app_user_id),
     CONSTRAINT fk_game_updated_by_app_user FOREIGN KEY (updated_by_app_user_id)
         REFERENCES app_user (app_user_id),
-    CONSTRAINT chk_game_name_not_empty CHECK (name !~ '^[[:space:]]*$'),
+    CONSTRAINT chk_game_name_not_empty CHECK (game_name !~ '^[[:space:]]*$'),
     CONSTRAINT chk_game_release_year_range CHECK (release_year BETWEEN 1900 AND 2100),
     CONSTRAINT chk_game_updated_at_not_before_created_at CHECK (updated_at >= created_at)
 ) WITH (fillfactor = 90);
@@ -232,7 +232,7 @@ CREATE TABLE game_photo (
 CREATE TABLE tag (
     tag_id          INTEGER GENERATED ALWAYS AS IDENTITY,
     tag_type_code   code_text,
-    name            short_name,
+    tag_name        short_name,
     description     not_empty_text,
     is_required     BOOLEAN NOT NULL DEFAULT FALSE,
     is_multiple_choice BOOLEAN NOT NULL DEFAULT FALSE,
@@ -244,14 +244,14 @@ CREATE TABLE tag (
     -- Lipu (FLAG) korral on mängul ülimalt üks valik.
     CONSTRAINT chk_tag_flag_not_multiple CHECK (tag_type_code <> 'FLAG' OR is_multiple_choice = FALSE)
 ) WITH (fillfactor = 90);
-CREATE UNIQUE INDEX ak_tag_name ON tag (lower(name));
+CREATE UNIQUE INDEX ak_tag_name ON tag (lower(tag_name));
 CREATE INDEX ix_tag_tag_type_code ON tag (tag_type_code);
 
 -- Sildi valik on sildi osa (kompositsioon): sildi kustutamisel kustuvad ka valikud (T24).
 CREATE TABLE tag_option (
     tag_option_id INTEGER GENERATED ALWAYS AS IDENTITY,
     tag_id        INTEGER NOT NULL,
-    name          short_name,
+    tag_option_name short_name,
     sort_order    sort_position,
     is_active     BOOLEAN NOT NULL DEFAULT TRUE,
     CONSTRAINT pk_tag_option PRIMARY KEY (tag_option_id),
@@ -259,7 +259,7 @@ CREATE TABLE tag_option (
     CONSTRAINT fk_tag_option_tag FOREIGN KEY (tag_id)
         REFERENCES tag (tag_id) ON DELETE CASCADE
 ) WITH (fillfactor = 90);
-CREATE UNIQUE INDEX ak_tag_option_name ON tag_option (tag_id, lower(name));
+CREATE UNIQUE INDEX ak_tag_option_name ON tag_option (tag_id, lower(tag_option_name));
 
 -- Seos mängu ja sildi valiku vahel. Rida kaotab mõtte, kui mäng või valik kustutatakse.
 CREATE TABLE game_characteristic (

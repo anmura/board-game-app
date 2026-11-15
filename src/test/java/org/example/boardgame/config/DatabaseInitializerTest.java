@@ -50,18 +50,18 @@ class DatabaseInitializerTest {
     @Test
     void createsDatabaseAndRunsScripts() {
         assertThat(jdbcTemplate.queryForObject("SELECT current_database()", String.class)).isEqualTo("board_game_test");
-        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM role", Integer.class)).isPositive();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM user_role", Integer.class)).isPositive();
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM pg_proc WHERE proname = 'f_is_app_user_authenticated'", Integer.class)).isEqualTo(1);
     }
 
     @Test
     void skipsExistingDatabase() {
-        int roles = jdbcTemplate.queryForObject("SELECT count(*) FROM role", Integer.class);
+        int roles = jdbcTemplate.queryForObject("SELECT count(*) FROM user_role", Integer.class);
 
         initializer(url()).initialize();
 
-        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM role", Integer.class)).isEqualTo(roles);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM user_role", Integer.class)).isEqualTo(roles);
     }
 
     @Test
@@ -72,7 +72,7 @@ class DatabaseInitializerTest {
         initializer(existingUrl).initialize();
 
         JdbcTemplate existing = new JdbcTemplate(new DriverManagerDataSource(existingUrl, "postgres", "postgres"));
-        assertThat(existing.queryForObject("SELECT count(*) FROM role", Integer.class)).isPositive();
+        assertThat(existing.queryForObject("SELECT count(*) FROM user_role", Integer.class)).isPositive();
     }
 
     @Test
@@ -167,7 +167,7 @@ class DatabaseInitializerTest {
                 FROM game_unit INNER JOIN game USING (game_id)
                 WHERE game.game_code = 'MONOPOLY'""", String.class)).containsExactly("CLOSED");
         jdbcTemplate.execute("SAVEPOINT before_edit");
-        assertThatThrownBy(() -> jdbcTemplate.update("UPDATE game SET name = 'Uus' WHERE game_code = 'MONOPOLY'"))
+        assertThatThrownBy(() -> jdbcTemplate.update("UPDATE game SET game_name = 'Uus' WHERE game_code = 'MONOPOLY'"))
                 .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"));
         jdbcTemplate.execute("ROLLBACK TO SAVEPOINT before_edit");
         assertThatThrownBy(() -> jdbcTemplate.update("""
@@ -244,7 +244,7 @@ class DatabaseInitializerTest {
 
         drop.execute("""
                 DROP TABLE game_unit_note, booking_line, booking, game_unit, game_characteristic, tag_option, tag,
-                    game_photo, game, role_assignment, app_user, app_user_status, role, game_status, tag_type,
+                    game_photo, game, role_assignment, app_user, app_user_status, user_role, game_status, tag_type,
                     game_unit_status, game_unit_note_type, booking_status CASCADE""");
         runSimple(dropUrl, script);
         assertThat(drop.queryForObject(

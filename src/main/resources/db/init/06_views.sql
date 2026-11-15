@@ -16,7 +16,7 @@ BEGIN;
 CREATE OR REPLACE VIEW catalog_game WITH (security_barrier) AS
 SELECT game.game_id,
        game.game_code,
-       game.name AS game_name,
+       game.game_name AS game_name,
        game.description AS game_description,
        game.daily_price,
        game.release_year,
@@ -42,10 +42,10 @@ CREATE OR REPLACE VIEW catalog_game_tag WITH (security_barrier) AS
 SELECT game.game_id,
        tag.tag_id,
        tag.tag_type_code,
-       tag.name AS tag_name,
+       tag.tag_name AS tag_name,
        tag.sort_order AS tag_sort_order,
        tag_option.tag_option_id,
-       tag_option.name AS option_name,
+       tag_option.tag_option_name AS option_name,
        tag_option.sort_order AS option_sort_order
 FROM game
 INNER JOIN game_characteristic ON game_characteristic.game_id = game.game_id
@@ -65,11 +65,11 @@ COMMENT ON VIEW catalog_game_tag IS
 CREATE OR REPLACE VIEW catalog_filter_option WITH (security_barrier) AS
 SELECT tag.tag_id,
        tag.tag_type_code,
-       tag.name AS tag_name,
+       tag.tag_name AS tag_name,
        tag.sort_order AS tag_sort_order,
        tag.is_multiple_choice,
        tag_option.tag_option_id,
-       tag_option.name AS option_name,
+       tag_option.tag_option_name AS option_name,
        tag_option.sort_order AS option_sort_order
 FROM tag
 INNER JOIN tag_option ON tag_option.tag_id = tag.tag_id
@@ -136,10 +136,10 @@ COMMENT ON VIEW overdue_booking IS
 CREATE OR REPLACE VIEW game_missing_required_tag WITH (security_barrier) AS
 SELECT game.game_id,
        game.game_code,
-       game.name AS game_name,
+       game.game_name AS game_name,
        game.game_status_code,
        tag.tag_id,
-       tag.name AS tag_name
+       tag.tag_name AS tag_name
 FROM game
 CROSS JOIN tag
 WHERE game.game_status_code IN ('PENDING', 'ACTIVE', 'INACTIVE')

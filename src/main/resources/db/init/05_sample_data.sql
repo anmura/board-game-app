@@ -44,7 +44,7 @@ WHERE email IN ('mari.tamm@lauamang.ee', 'jaan.kask@lauamang.ee');
 -- 2. Sildid ja valikud
 -- ---------------------------------------------------------------------
 
-INSERT INTO tag (tag_type_code, name, description, is_required, is_multiple_choice, sort_order)
+INSERT INTO tag (tag_type_code, tag_name, description, is_required, is_multiple_choice, sort_order)
 VALUES ('LIST', 'Žanr', 'Mängu liik; mängul võib olla mitu žanri', TRUE, TRUE, 1),
        ('SCALE', 'Mängijate arv', 'Mitu mängijat saab korraga mängida (vahemik)', TRUE, TRUE, 2),
        ('SCALE', 'Raskusaste', 'Kui keeruline on reegleid õppida ja mängida', TRUE, FALSE, 3),
@@ -54,8 +54,8 @@ VALUES ('LIST', 'Žanr', 'Mängu liik; mängul võib olla mitu žanri', TRUE, TR
        ('FLAG', 'Eesti keeles', 'Mängu reeglid ja materjalid on eesti keeles', FALSE, FALSE, 7),
        ('LIST', 'Hooaeg', 'Hooajaline teema (enam ei kasutata)', FALSE, FALSE, 8);
 
-INSERT INTO tag_option (tag_id, name, sort_order)
-SELECT tag.tag_id, option_data.name, option_data.sort_order
+INSERT INTO tag_option (tag_id, tag_option_name, sort_order)
+SELECT tag.tag_id, option_data.option_name, option_data.sort_order
 FROM (VALUES ('Žanr', 'Strateegia', 1),
              ('Žanr', 'Perekonnamäng', 2),
              ('Žanr', 'Peomäng', 3),
@@ -82,13 +82,13 @@ FROM (VALUES ('Žanr', 'Strateegia', 1),
              ('Vanus', '14+', 5),
              ('Lastele sobiv', 'Jah', 1),
              ('Eesti keeles', 'Jah', 1),
-             ('Hooaeg', 'Jõulud', 1)) AS option_data (tag_name, name, sort_order)
-         INNER JOIN tag ON tag.name = option_data.tag_name;
+             ('Hooaeg', 'Jõulud', 1)) AS option_data (tag_name, option_name, sort_order)
+         INNER JOIN tag ON tag.tag_name = option_data.tag_name;
 
 -- Pehme kustutamise näide: silt "Hooaeg" ei ole enam kasutusel.
 UPDATE tag
 SET is_active = FALSE
-WHERE name = 'Hooaeg';
+WHERE tag_name = 'Hooaeg';
 
 -- ---------------------------------------------------------------------
 -- 3. Mängud ja pildid
@@ -96,10 +96,10 @@ WHERE name = 'Hooaeg';
 -- piltide ja eksemplaride lisamist (vt jaotis 4).
 -- ---------------------------------------------------------------------
 
-INSERT INTO game (game_code, name, description, daily_price, release_year, created_by_app_user_id,
+INSERT INTO game (game_code, game_name, description, daily_price, release_year, created_by_app_user_id,
                   updated_by_app_user_id, created_at, updated_at)
 SELECT game_data.game_code,
-       game_data.name,
+       game_data.game_name,
        game_data.description,
        game_data.daily_price,
        game_data.release_year,
@@ -108,7 +108,7 @@ SELECT game_data.game_code,
        CURRENT_TIMESTAMP(0) - INTERVAL '70 days', CURRENT_TIMESTAMP (0) - INTERVAL '70 days'
 FROM (VALUES
     ('CATAN', 'Catani asustajad', 'Kauplemis- ja ehitusmäng, kus mängijad rajavad saarele asulaid ja teid.', 3.00, 1995), ('CARC', 'Carcassonne', 'Plaatide paigutamise mäng keskaegse Prantsusmaa maastikul.', 2.50, 2000), ('TTR-EU', 'Piletit, palun! Euroopa', 'Raudteeliinide ehitamise mäng Euroopa kaardil.', 3.50, 2005), ('DIXIT', 'Dixit', 'Fantaasiapiltidega jutustamis- ja äraarvamismäng.', 2.50, 2008), ('CODENAMES', 'Koodnimed', 'Meeskondlik sõnamäng, kus kapten vihjab ühe sõnaga.', 2.00, 2015), ('PANDEMIC', 'Pandeemia', 'Koostöömäng, kus mängijad peatavad nelja haiguse leviku.', 3.50, 2008), ('7WONDERS', '7 maailmaimet', 'Kaardimäng tsivilisatsiooni arendamisest kolme ajastu jooksul.', 4.00, 2010), ('AZUL', 'Azul', 'Mosaiigiplaatide kogumise ja paigutamise mäng.', 3.00, 2017), ('ALIAS', 'Alias', 'Seletamismäng: seleta sõna, ilma seda ennast ütlemata.', 2.00, 1989), ('TFM', 'Terraformeerides Marsi', 'Pikk strateegiamäng Marsi elamiskõlblikuks muutmisest.', 5.00, 2016), ('MONOPOLY', 'Monopol', 'Kinnisvaratehingute klassika.', 2.00, 1935), ('RISK', 'Risk', 'Maailma vallutamise strateegiamäng.', 2.50, 1959)
-    ) AS game_data (game_code, name, description, daily_price, release_year)
+    ) AS game_data (game_code, game_name, description, daily_price, release_year)
     CROSS JOIN (SELECT app_user_id FROM app_user WHERE email = 'mari.tamm@lauamang.ee') AS admin_user;
 
 INSERT INTO game_photo (game_id, image_url, caption, sort_order)
@@ -252,8 +252,8 @@ FROM (VALUES ('CATAN', 'Žanr', 'Strateegia'),
              ('RISK', 'Raskusaste', 'Keskmine'),
              ('RISK', 'Mänguaeg', 'Üle 120 min')) AS option_data (game_code, tag_name, option_name)
          INNER JOIN game ON game.game_code = option_data.game_code
-         INNER JOIN tag ON tag.name = option_data.tag_name
-         INNER JOIN tag_option ON tag_option.tag_id = tag.tag_id AND tag_option.name = option_data.option_name;
+         INNER JOIN tag ON tag.tag_name = option_data.tag_name
+         INNER JOIN tag_option ON tag_option.tag_id = tag.tag_id AND tag_option.tag_option_name = option_data.option_name;
 
 -- ---------------------------------------------------------------------
 -- 4. Eksemplarid ja märked
