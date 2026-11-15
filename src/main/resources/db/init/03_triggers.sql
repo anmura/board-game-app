@@ -138,7 +138,8 @@ BEGIN
     PERFORM 1 FROM game_unit WHERE game_id = NEW.game_id FOR UPDATE;
 
     -- Lukustame kõigi ühendatud tabelite read (broneering ja selle rida), et broneeringu seisundit
-    -- ega rea eksemplari ei muudetaks kontrolli ajal. Veateates näidatakse varaseima algusega broneeringut.
+    -- ega rea eksemplari ei muudetaks kontrolli ajal. SELECT INTO võtab järjestuse esimese rea, seega
+    -- veateates näidatakse varaseima algusega broneeringut, kuid lukustatakse kõik leitud read.
     SELECT booking.booking_id
     INTO v_booking_id
     FROM game_unit
@@ -148,7 +149,6 @@ BEGIN
       AND booking.booking_status_code IN ('SUBMITTED', 'CONFIRMED')
       AND booking.rental_start >= CURRENT_DATE
     ORDER BY booking.rental_start, booking.booking_id
-    LIMIT 1
     FOR SHARE;
 
     IF FOUND THEN

@@ -24,7 +24,7 @@ SELECT game.game_id,
         FROM game_photo
         WHERE game_photo.game_id = game.game_id
         ORDER BY game_photo.sort_order
-        LIMIT 1) AS cover_image_url,
+        FETCH FIRST 1 ROW ONLY) AS cover_image_url,
        active_unit.unit_count AS active_unit_count
 FROM game
 INNER JOIN LATERAL (SELECT count(*) AS unit_count
