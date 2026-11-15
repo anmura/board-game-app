@@ -351,8 +351,6 @@ class DatabaseInitializerTest {
         JdbcTemplate source = new JdbcTemplate(new DriverManagerDataSource(
                 postgres.getJdbcUrl("postgres", "testandmed"), "postgres", "postgres"));
         source.execute("CREATE TABLE isik_jsonb (isik JSONB)");
-        source.execute("CREATE TABLE riik_jsonb (riik JSONB)");
-        source.update("INSERT INTO riik_jsonb (riik) VALUES ('{\"Alpha-3 code\": \"EST\"}')");
         source.update("""
                 INSERT INTO isik_jsonb (isik) VALUES
                 ('{"riik": "EST", "isikud": [
@@ -376,11 +374,8 @@ class DatabaseInitializerTest {
         loader.load(); // second start: the foreign table exists, nothing is loaded again
 
         assertThat(load.queryForObject("SELECT count(*) FROM app_user", Integer.class)).isEqualTo(usersBefore + 2);
-        // Design Checker wants at least two foreign tables
-        assertThat(load.queryForObject("SELECT count(*) FROM information_schema.foreign_tables", Integer.class))
-                .isEqualTo(2);
-        assertThat(load.queryForObject("SELECT riik ->> 'Alpha-3 code' FROM valine.riik_sisend", String.class))
-                .isEqualTo("EST");
+        assertThat(load.queryForList("SELECT foreign_table_name FROM information_schema.foreign_tables", String.class))
+                .containsExactly("isik_sisend");
         assertThat(load.queryForObject("SELECT f_is_app_user_authenticated(?, ?, ?)", Boolean.class,
                 "uus@test.ee", "Salasona1", "PLAYER")).isTrue();
         assertThat(load.queryForObject(
