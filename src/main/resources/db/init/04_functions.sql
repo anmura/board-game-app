@@ -68,9 +68,9 @@ COMMENT ON FUNCTION f_activate_game(game.game_id%TYPE, game.updated_by_app_user_
 Eeltingimused: mäng on seisundis ootel või mitteaktiivne; mängule on määratud kõigi aktiivsete
 kohustuslike siltide aktiivne valik; mängul on vähemalt üks pilt ja vähemalt üks aktiivne eksemplar.
 Järeltingimus: mäng on seisundis aktiivne, märgitud on muutja ja muutmise aeg. Eeltingimusi
-kontrollivad trigerid trg_game_status_transition, trg_game_activation_required_tags ja
-trg_game_activation_photo_and_unit: kui need pole täidetud, katkestatakse muudatus veaga ja
-järeltingimust ei saavutata. Tagastab mängu id või NULL, kui mängu pole.';
+kontrollivad trigerid trg_game_status_transition, trg_game_activation_required_tags,
+trg_game_activation_photo ja trg_game_activation_active_unit: kui need pole täidetud, katkestatakse
+muudatus veaga ja järeltingimust ei saavutata. Tagastab mängu id või NULL, kui mängu pole.';
 
 CREATE OR REPLACE FUNCTION f_deactivate_game(
     p_game_id                game.game_id%TYPE,

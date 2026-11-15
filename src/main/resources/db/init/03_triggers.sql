@@ -44,28 +44,56 @@ CREATE TRIGGER trg_game_status_transition
 COMMENT ON TRIGGER trg_game_status_transition ON game IS
 'Takistab mängu seisundi muutmist, kui üleminek pole seisundidiagrammis lubatud.';
 
-CREATE OR REPLACE FUNCTION f_trg_game_activation_photo_and_unit()
+CREATE OR REPLACE FUNCTION f_trg_game_activation_photo()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    -- Lukustame mängu pildid ja eksemplarid, et neid ei eemaldataks kontrolli ajal.
+    -- Lukustame mängu pildid, et neid ei eemaldataks kontrolli ajal.
     PERFORM 1 FROM game_photo WHERE game_id = NEW.game_id FOR SHARE;
-    PERFORM 1 FROM game_unit WHERE game_id = NEW.game_id FOR SHARE;
 
-    IF NOT EXISTS (SELECT 1 FROM game_photo WHERE game_id = NEW.game_id) THEN
+    IF NOT FOUND THEN
         RAISE EXCEPTION 'Mängul puudub pilt'
             USING ERRCODE = 'check_violation',
                   CONSTRAINT = 'game_activation_photo',
                   DETAIL = format('Mäng %s', NEW.game_id),
                   HINT = 'Lisa mängule enne aktiveerimist vähemalt üks pilt.';
     END IF;
-    IF NOT EXISTS (SELECT 1
-                   FROM game_unit
-                   WHERE game_id = NEW.game_id
-                     AND game_unit_status_code = 'ACTIVE') THEN
+    RETURN NEW;
+END;
+$$;
+
+COMMENT ON FUNCTION f_trg_game_activation_photo() IS
+'Ärireegel: aktiivseks saab muuta ainult mängu, millel on vähemalt üks pilt, sest kataloogis
+näidatakse mängu pildiga. Muul juhul katkestab andmemuudatuse.';
+
+CREATE TRIGGER trg_game_activation_photo
+    BEFORE UPDATE OF game_status_code ON game
+    FOR EACH ROW
+    WHEN (NEW.game_status_code = 'ACTIVE'
+          AND OLD.game_status_code IS DISTINCT FROM NEW.game_status_code)
+    EXECUTE FUNCTION f_trg_game_activation_photo();
+
+COMMENT ON TRIGGER trg_game_activation_photo ON game IS
+'Kontrollib mängu aktiveerimisel pildi olemasolu. Käivitub ainult aktiveerimisel.';
+
+CREATE OR REPLACE FUNCTION f_trg_game_activation_active_unit()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    -- Lukustame mängu aktiivsed eksemplarid, et neid ei muudetaks kontrolli ajal.
+    PERFORM 1
+    FROM game_unit
+    WHERE game_id = NEW.game_id
+      AND game_unit_status_code = 'ACTIVE'
+    FOR SHARE;
+
+    IF NOT FOUND THEN
         RAISE EXCEPTION 'Mängul puudub aktiivne eksemplar'
             USING ERRCODE = 'check_violation',
                   CONSTRAINT = 'game_activation_active_unit',
@@ -76,20 +104,19 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION f_trg_game_activation_photo_and_unit() IS
-'Ärireegel: aktiivseks saab muuta ainult mängu, millel on vähemalt üks pilt ja vähemalt üks aktiivne
-eksemplar, sest kataloogis näidatakse mängu pildiga ja broneeritakse eksemplare. Muul juhul katkestab
-andmemuudatuse.';
+COMMENT ON FUNCTION f_trg_game_activation_active_unit() IS
+'Ärireegel: aktiivseks saab muuta ainult mängu, millel on vähemalt üks aktiivne eksemplar, sest
+broneeritakse eksemplare. Muul juhul katkestab andmemuudatuse.';
 
-CREATE TRIGGER trg_game_activation_photo_and_unit
+CREATE TRIGGER trg_game_activation_active_unit
     BEFORE UPDATE OF game_status_code ON game
     FOR EACH ROW
     WHEN (NEW.game_status_code = 'ACTIVE'
           AND OLD.game_status_code IS DISTINCT FROM NEW.game_status_code)
-    EXECUTE FUNCTION f_trg_game_activation_photo_and_unit();
+    EXECUTE FUNCTION f_trg_game_activation_active_unit();
 
-COMMENT ON TRIGGER trg_game_activation_photo_and_unit ON game IS
-'Kontrollib mängu aktiveerimisel pildi ja aktiivse eksemplari olemasolu. Käivitub ainult aktiveerimisel.';
+COMMENT ON TRIGGER trg_game_activation_active_unit ON game IS
+'Kontrollib mängu aktiveerimisel aktiivse eksemplari olemasolu. Käivitub ainult aktiveerimisel.';
 
 CREATE OR REPLACE FUNCTION f_trg_game_no_future_bookings()
 RETURNS trigger
