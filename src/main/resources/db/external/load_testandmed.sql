@@ -29,7 +29,7 @@ SELECT 'ACTIVE',
        lahteandmed.email,
        nullif(trim(lahteandmed.eesnimi), ''),
        nullif(trim(lahteandmed.perekonnanimi), ''),
-       extensions.crypt(lahteandmed.parool, extensions.gen_salt('bf', 6))
+       extensions.crypt(lahteandmed.parool, extensions.gen_salt('bf', 12))
 FROM valine.isik_sisend
 CROSS JOIN LATERAL jsonb_to_recordset(isik_sisend.isik -> 'isikud') AS lahteandmed (
     email         VARCHAR(254),

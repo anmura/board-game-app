@@ -264,6 +264,16 @@ class DatabaseInitializerTest {
     }
 
     @Test
+    void passwordHashNeedsBcryptCostOfAtLeastTwelve() {
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT DISTINCT substr(password_hash, 5, 2) FROM app_user", String.class)).containsExactly("12");
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                INSERT INTO app_user (email, given_name, password_hash)
+                VALUES ('nork@test.ee', 'Nõrk', extensions.crypt('Parool123', extensions.gen_salt('bf', 10)))"""))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"));
+    }
+
+    @Test
     void authenticationChecksPasswordStatusAndRole() {
         String sql = "SELECT f_is_app_user_authenticated(?, ?, ?)";
         // Mari is an admin and a player, Liis only a player, Peeter is blocked.

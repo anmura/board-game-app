@@ -14,21 +14,21 @@ BEGIN;
 
 INSERT INTO app_user (app_user_status_code, email, given_name, family_name, phone, password_hash, created_at)
 VALUES ('ACTIVE', 'mari.tamm@lauamang.ee', 'Mari', 'Tamm', '+372 5123 4567',
-        extensions.crypt('Parool123', extensions.gen_salt('bf', 10)), CURRENT_TIMESTAMP(0) - INTERVAL '90 days'),
+        extensions.crypt('Parool123', extensions.gen_salt('bf', 12)), CURRENT_TIMESTAMP(0) - INTERVAL '90 days'),
        ('ACTIVE', 'jaan.kask@lauamang.ee', 'Jaan', 'Kask', '+372 5234 5678',
-        extensions.crypt('Parool123', extensions.gen_salt('bf', 10)), CURRENT_TIMESTAMP(0) - INTERVAL '80 days'),
+        extensions.crypt('Parool123', extensions.gen_salt('bf', 12)), CURRENT_TIMESTAMP(0) - INTERVAL '80 days'),
        ('ACTIVE', 'liis.mets@gmail.com', 'Liis', 'Mets', '+372 5345 6789',
-        extensions.crypt('Parool123', extensions.gen_salt('bf', 10)), CURRENT_TIMESTAMP(0) - INTERVAL '60 days'),
+        extensions.crypt('Parool123', extensions.gen_salt('bf', 12)), CURRENT_TIMESTAMP(0) - INTERVAL '60 days'),
        ('ACTIVE', 'karl.saar@gmail.com', 'Karl', 'Saar', '+372 5456 7890',
-        extensions.crypt('Parool123', extensions.gen_salt('bf', 10)), CURRENT_TIMESTAMP(0) - INTERVAL '50 days'),
+        extensions.crypt('Parool123', extensions.gen_salt('bf', 12)), CURRENT_TIMESTAMP(0) - INTERVAL '50 days'),
        ('ACTIVE', 'anna.lepp@hot.ee', 'Anna', 'Lepp', NULL,
-        extensions.crypt('Parool123', extensions.gen_salt('bf', 10)), CURRENT_TIMESTAMP(0) - INTERVAL '40 days'),
+        extensions.crypt('Parool123', extensions.gen_salt('bf', 12)), CURRENT_TIMESTAMP(0) - INTERVAL '40 days'),
        ('BLOCKED', 'peeter.pold@gmail.com', 'Peeter', 'Põld', '+372 5567 8901',
-        extensions.crypt('Parool123', extensions.gen_salt('bf', 10)), CURRENT_TIMESTAMP(0) - INTERVAL '35 days'),
+        extensions.crypt('Parool123', extensions.gen_salt('bf', 12)), CURRENT_TIMESTAMP(0) - INTERVAL '35 days'),
        ('CLOSED', 'toomas.oja@gmail.com', 'Toomas', 'Oja', NULL,
-        extensions.crypt('Parool123', extensions.gen_salt('bf', 10)), CURRENT_TIMESTAMP(0) - INTERVAL '30 days'),
+        extensions.crypt('Parool123', extensions.gen_salt('bf', 12)), CURRENT_TIMESTAMP(0) - INTERVAL '30 days'),
        ('UNVERIFIED', 'kristi.kuusk@gmail.com', 'Kristi', 'Kuusk', NULL,
-        extensions.crypt('Parool123', extensions.gen_salt('bf', 10)), CURRENT_TIMESTAMP(0) - INTERVAL '2 days');
+        extensions.crypt('Parool123', extensions.gen_salt('bf', 12)), CURRENT_TIMESTAMP(0) - INTERVAL '2 days');
 
 -- Kõik kasutajad on mängijad; Mari ja Jaan on lisaks haldurid.
 INSERT INTO role_assignment (app_user_id, role_code)

@@ -151,8 +151,10 @@ CREATE TABLE app_user (
     CONSTRAINT pk_app_user PRIMARY KEY (app_user_id),
     CONSTRAINT fk_app_user_app_user_status FOREIGN KEY (app_user_status_code)
         REFERENCES app_user_status (app_user_status_code) ON UPDATE CASCADE,
-    -- bcrypt räsi koos soolaga, nt pgcrypto crypt(parool, gen_salt('bf'))
-    CONSTRAINT chk_app_user_password_hash_bcrypt CHECK (password_hash ~* '^\$2[aby]\$[0-9]{2}\$[./a-z0-9]{53}$'),
+    -- bcrypt räsi koos soolaga, kulutegur vähemalt 12 (12-31),
+    -- nt pgcrypto crypt(parool, gen_salt('bf', 12))
+    CONSTRAINT chk_app_user_password_hash_bcrypt CHECK (
+        password_hash ~* '^\$2[aby]\$(1[2-9]|2[0-9]|3[01])\$[./a-z0-9]{53}$'),
     -- Telefon: valikuline "+" ning vähemalt 7 numbrit või tühikut (ülempiir tuleb andmetüübist)
     CONSTRAINT chk_app_user_phone_format CHECK (phone ~ '^\+?[0-9 ]{7,}$'),
     -- Kohalikus osas võib olla ka @ (jutumärkides), seega piiratakse ainult tühikuid.
