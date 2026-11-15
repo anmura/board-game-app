@@ -238,9 +238,22 @@ BEGIN
         v_game_id := NEW.game_id;
     END IF;
 
-    IF EXISTS (SELECT 1 FROM game WHERE game_id = v_game_id AND game_status_code = 'CLOSED')
-       OR (TG_OP = 'UPDATE'
-           AND EXISTS (SELECT 1 FROM game WHERE game_id = OLD.game_id AND game_status_code = 'CLOSED')) THEN
+    -- Lukustame mängu rea(d), et mängu ei lõpetataks samaaegselt kontrolli ajal
+    -- (lõpetamine muudab sama rida ja jääb seetõttu ootama).
+    PERFORM 1
+    FROM game
+    WHERE game_id = v_game_id
+       OR (TG_OP = 'UPDATE' AND game_id = OLD.game_id)
+    FOR SHARE;
+
+    PERFORM 1
+    FROM game
+    WHERE (game_id = v_game_id
+           OR (TG_OP = 'UPDATE' AND game_id = OLD.game_id))
+      AND game_status_code = 'CLOSED'
+    FOR SHARE;
+
+    IF FOUND THEN
         RAISE EXCEPTION 'Lõpetatud mängu andmeid ei saa muuta'
             USING ERRCODE = 'check_violation',
                   CONSTRAINT = 'game_closed_immutable',
