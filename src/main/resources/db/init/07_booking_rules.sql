@@ -106,13 +106,13 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    -- Lukustame broneeringu eksemplarid, et kaks samaaegset esitamist ei saaks sama
-    -- eksemplari kattuvaks perioodiks.
+    -- Lukustame broneeringu eksemplarid ja read, et kaks samaaegset esitamist ei saaks sama
+    -- eksemplari kattuvaks perioodiks ega rea eksemplari kontrolli ajal muuta.
     PERFORM 1
     FROM game_unit
     INNER JOIN booking_line ON booking_line.game_unit_id = game_unit.game_unit_id
     WHERE booking_line.booking_id = NEW.booking_id
-    FOR UPDATE OF game_unit;
+    FOR UPDATE;
 
     -- Lukustame ka kattuvad broneeringud, et nende seisundit ega perioodi ei muudetaks kontrolli ajal.
     PERFORM 1
@@ -125,7 +125,7 @@ BEGIN
       AND other_booking.booking_status_code IN ('SUBMITTED', 'CONFIRMED', 'ISSUED')
       AND daterange(other_booking.rental_start, other_booking.rental_end, '[]')
        && daterange(NEW.rental_start, NEW.rental_end, '[]')
-    FOR SHARE OF other_line, other_booking;
+    FOR SHARE;
 
     IF FOUND THEN
         RAISE EXCEPTION 'Eksemplar on sellel perioodil juba broneeritud'
@@ -274,6 +274,38 @@ COMMENT ON TRIGGER trg_game_unit_note_same_game_unit ON game_unit_note IS
 -- 5. Broneeringu esitamine (T37)
 -- ---------------------------------------------------------------------
 
+CREATE OR REPLACE FUNCTION f_trg_booking_submit_period_not_past()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    RAISE EXCEPTION 'Rendiperiood algab minevikus'
+        USING ERRCODE = 'check_violation',
+              SCHEMA = TG_TABLE_SCHEMA,
+              TABLE = TG_TABLE_NAME,
+              CONSTRAINT = 'booking_submit_period_not_past',
+              DETAIL = format('Broneering %s, algus %s', NEW.booking_id, NEW.rental_start),
+              HINT = 'Vali rendiperiood, mis algab täna või hiljem.';
+END;
+$$;
+
+COMMENT ON FUNCTION f_trg_booking_submit_period_not_past() IS
+'Ärireegel: esitada saab ainult broneeringu, mille rendiperiood algab täna või hiljem. Määramata
+rendiperioodi korral katkestab esitamise kitsendus chk_booking_submitted_has_rental_period.';
+
+CREATE TRIGGER trg_booking_submit_period_not_past
+    BEFORE UPDATE OF booking_status_code ON booking
+    FOR EACH ROW
+    WHEN (NEW.booking_status_code = 'SUBMITTED'
+          AND OLD.booking_status_code IS DISTINCT FROM NEW.booking_status_code
+          AND NEW.rental_start < CURRENT_DATE)
+    EXECUTE FUNCTION f_trg_booking_submit_period_not_past();
+
+COMMENT ON TRIGGER trg_booking_submit_period_not_past ON booking IS
+'Takistab broneeringu esitamist, kui rendiperiood algab minevikus. Käivitub ainult siis.';
+
 CREATE OR REPLACE FUNCTION f_submit_booking(
     p_booking_id  booking.booking_id%TYPE,
     p_app_user_id booking.app_user_id%TYPE)
@@ -282,46 +314,37 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
-DECLARE
-    v_rental_start booking.rental_start%TYPE;
 BEGIN
-    -- Ostukorv lukustatakse enne ridade hindade fikseerimist, et selle seisundit ja rendiperioodi
-    -- ei muudetaks vahepeal. NO KEY UPDATE on sama lukk, mille võtab hilisem UPDATE booking.
-    SELECT rental_start INTO v_rental_start
-    FROM booking
-    WHERE booking_id = p_booking_id AND app_user_id = p_app_user_id AND booking_status_code = 'DRAFT'
-    FOR NO KEY UPDATE;
+    -- Päevahind fikseeritakse esitamise hetkel (ainult kasutaja ostukorvi ridadel).
+    UPDATE booking_line
+    SET daily_price = game.daily_price
+    FROM booking, game_unit
+    INNER JOIN game ON game.game_id = game_unit.game_id
+    WHERE booking_line.booking_id = p_booking_id
+      AND booking.booking_id = booking_line.booking_id
+      AND booking.app_user_id = p_app_user_id
+      AND booking.booking_status_code = 'DRAFT'
+      AND game_unit.game_unit_id = booking_line.game_unit_id;
+
+    -- UPDATE lukustab broneeringu ja kontrollib tingimused uuesti viimase versiooni peal, seega
+    -- samaaegne esitamine jõuab siia 0 reaga. Rendiperioodi, täielikkust ja eksemplaride vabadust
+    -- kontrollivad kitsendus chk_booking_submitted_has_rental_period ja trigerid trg_booking_submit_*.
+    UPDATE booking
+    SET booking_status_code = 'SUBMITTED',
+        submitted_at = CURRENT_TIMESTAMP(0)
+    WHERE booking_id = p_booking_id
+      AND app_user_id = p_app_user_id
+      AND booking_status_code = 'DRAFT';
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Kasutajal pole sellist ostukorvi'
             USING ERRCODE = 'no_data_found',
+                  SCHEMA = 'public',
+                  TABLE = 'booking',
                   CONSTRAINT = 'f_submit_booking',
                   DETAIL = format('Kasutaja %s, broneering %s', p_app_user_id, p_booking_id),
                   HINT = 'Esitada saab ainult oma koostamisel olevat ostukorvi.';
     END IF;
-    IF v_rental_start IS NULL OR v_rental_start < CURRENT_DATE THEN
-        RAISE EXCEPTION 'Rendiperiood on määramata või algab minevikus'
-            USING ERRCODE = 'check_violation',
-                  CONSTRAINT = 'f_submit_booking',
-                  DETAIL = format('Broneering %s, algus %s', p_booking_id, v_rental_start),
-                  HINT = 'Vali rendiperiood, mis algab täna või hiljem.';
-    END IF;
-
-    -- Päevahind fikseeritakse esitamise hetkel.
-    UPDATE booking_line
-    SET daily_price = game.daily_price
-    FROM game_unit
-    INNER JOIN game ON game.game_id = game_unit.game_id
-    WHERE booking_line.booking_id = p_booking_id
-      AND game_unit.game_unit_id = booking_line.game_unit_id;
-
-    -- Täielikkust ja eksemplaride vabadust kontrollivad trigerid
-    -- trg_booking_submit_complete ja trg_booking_submit_units_free.
-    UPDATE booking
-    SET booking_status_code = 'SUBMITTED',
-        submitted_at = CURRENT_TIMESTAMP(0)
-    WHERE booking_id = p_booking_id;
-
     RETURN p_booking_id;
 END;
 $$;
@@ -331,7 +354,9 @@ COMMENT ON FUNCTION f_submit_booking(booking.booking_id%TYPE, booking.app_user_i
 Eeltingimused: broneering on kasutaja ostukorv (koostamisel), rendiperiood on määratud ega alga
 minevikus, igal real on aktiivse mängu aktiivne eksemplar, mis on kogu perioodi vaba.
 Järeltingimus: igale reale on fikseeritud mängu kehtiv päevahind, broneering on esitatud ja märgitud on
-esitamise aeg. Kui eksemplar on samal perioodil juba broneeritud, katkestab triger
+esitamise aeg. Ostukorvi olemasolu kontrollib funktsioon ise; rendiperioodi kontrollivad kitsendus
+chk_booking_submitted_has_rental_period ja triger trg_booking_submit_period_not_past, täielikkust
+trg_booking_submit_complete. Kui eksemplar on samal perioodil juba broneeritud, katkestab triger
 trg_booking_submit_units_free muudatuse veaga exclusion_violation. Tagastab broneeringu id.';
 
 REVOKE EXECUTE ON FUNCTION f_submit_booking(booking.booking_id%TYPE, booking.app_user_id%TYPE) FROM PUBLIC;

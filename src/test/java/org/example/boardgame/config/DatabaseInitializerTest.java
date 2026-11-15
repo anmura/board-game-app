@@ -323,6 +323,39 @@ class DatabaseInitializerTest {
     }
 
     @Test
+    void appUserReadsViewsAndRunsOperationsButCannotTouchTables() {
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT pg_has_role('postgres_app_user', 'postgres_app', 'USAGE')", Boolean.class)).isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'postgres_app'", Boolean.class)).isFalse();
+
+        // getJdbcUrl puts the user into the URL, where it overrides the DataSource user
+        JdbcTemplate app = new JdbcTemplate(new DriverManagerDataSource(
+                postgres.getJdbcUrl("postgres_app_user", "board_game_test"), "postgres_app_user", "unused"));
+        assertThat(app.queryForObject("SELECT current_user", String.class)).isEqualTo("postgres_app_user");
+        assertThat(app.queryForObject("SELECT count(*) FROM catalog_game", Integer.class)).isPositive();
+        assertThat(app.queryForObject("SELECT f_is_app_user_authenticated(?, ?, ?)", Boolean.class,
+                "mari.tamm@lauamang.ee", "Parool123", "ADMIN")).isTrue();
+        assertThatThrownBy(() -> app.queryForObject("SELECT count(*) FROM app_user", Integer.class))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("42501"));
+        assertThatThrownBy(() -> app.update("UPDATE game SET daily_price = 1"))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("42501"));
+    }
+
+    @Test
+    void viewsAreReadOnly() {
+        // Data is changed only through the operation functions, never through a view
+        assertThat(jdbcTemplate.queryForList("""
+                SELECT table_name FROM information_schema.views
+                WHERE table_schema = 'public'
+                  AND (is_updatable = 'YES' OR is_insertable_into = 'YES'
+                       OR is_trigger_updatable = 'YES' OR is_trigger_deletable = 'YES'
+                       OR is_trigger_insertable_into = 'YES')""", String.class)).isEmpty();
+        assertThatThrownBy(() -> jdbcTemplate.update("UPDATE catalog_game SET game_name = 'x'"))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("55000"));
+    }
+
+    @Test
     void scriptsRunAsNonSuperuserAndResetRemovesEverything() throws Exception {
         jdbcTemplate.execute("CREATE ROLE student LOGIN PASSWORD 'student'");
         jdbcTemplate.execute("CREATE DATABASE student OWNER student");

@@ -28,18 +28,20 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 -- Räsi arvutatakse alati täpselt üks kord: kui sobivat kasutajat pole, siis näidisräsiga
 -- (kulutegur 12 nagu kasutajatel). Nii ei saa vastuse aja järgi teada, kas e-post on olemas.
-RETURN coalesce((
-    SELECT extensions.crypt(p_password,
-                            coalesce(app_user.password_hash,
-                                     '$2a$12$gz1SOoLHZSbZ67E0SgGqUuVG2TpO1sJQcpUTrWhmN5n3/wS10LCR6'))
-           = app_user.password_hash
+-- Päring tagastab alati täpselt ühe rea; kasutaja puudumisel on võrdluse tulemus NULL, IS TRUE teeb
+-- sellest FALSE.
+RETURN (
+    SELECT (extensions.crypt(p_password,
+                             coalesce(app_user.password_hash,
+                                      '$2a$12$gz1SOoLHZSbZ67E0SgGqUuVG2TpO1sJQcpUTrWhmN5n3/wS10LCR6'))
+            = app_user.password_hash) IS TRUE
     FROM (VALUES (1)) AS one_row (n)
     LEFT JOIN (app_user
                INNER JOIN role_assignment
                    ON role_assignment.app_user_id = app_user.app_user_id
                   AND role_assignment.role_code = p_role_code)
         ON lower(app_user.email) = lower(p_email)
-       AND app_user.app_user_status_code = 'ACTIVE'), FALSE);
+       AND app_user.app_user_status_code = 'ACTIVE');
 
 COMMENT ON FUNCTION f_is_app_user_authenticated(app_user.email%TYPE, TEXT, role_assignment.role_code%TYPE) IS
 'OP1 Andmebaasioperatsiooni leping "Tuvasta kasutaja" töökohta sisenemisel. Tagastab TRUE, kui leidub

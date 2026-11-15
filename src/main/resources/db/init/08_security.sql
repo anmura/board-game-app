@@ -78,4 +78,33 @@ BEGIN
 END;
 $$;
 
+-- ---------------------------------------------------------------------
+-- 3. Rakenduse andmebaasikasutaja
+-- Rakendus ühendub kasutajana <andmebaasi omanik>_app_user, kes on rakenduse
+-- rolli liige ega oma ise ühtki objekti. Parooli skriptis pole: rakendus seab
+-- selle käivitamisel .env failist (APP_DB_PASSWORD). Paroolita kasutaja ei saa
+-- parooliga sisse logida.
+-- ---------------------------------------------------------------------
+
+DO $$
+DECLARE
+    v_app_role TEXT := current_user || '_app';
+    v_app_user TEXT := current_user || '_app_user';
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_app_role) THEN
+        RAISE NOTICE 'Rakenduse rolli % pole; kasutajat % ei looda', v_app_role, v_app_user;
+        RETURN;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_app_user) THEN
+        BEGIN
+            EXECUTE format('CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT', v_app_user);
+        EXCEPTION WHEN insufficient_privilege THEN
+            RAISE NOTICE 'Kasutajat % ei saanud luua (puudub CREATEROLE)', v_app_user;
+            RETURN;
+        END;
+    END IF;
+    EXECUTE format('GRANT %I TO %I', v_app_role, v_app_user);
+END;
+$$;
+
 COMMIT;

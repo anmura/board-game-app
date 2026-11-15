@@ -131,31 +131,33 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
-    v_booking_ids TEXT;
+    v_booking_id booking.booking_id%TYPE;
 BEGIN
     -- Lukustame mängu eksemplarid, et samaaegne tehing ei saaks neid kontrolli ajal broneerida
     -- (broneeringu esitamine lukustab samuti eksemplari read).
     PERFORM 1 FROM game_unit WHERE game_id = NEW.game_id FOR UPDATE;
 
-    -- Lukustame leitud broneeringud, et nende seisundit ei muudetaks kontrolli ajal.
-    SELECT string_agg(DISTINCT future_booking.booking_id::TEXT, ', ')
-    INTO v_booking_ids
-    FROM (SELECT booking.booking_id
-          FROM game_unit
-          INNER JOIN booking_line ON booking_line.game_unit_id = game_unit.game_unit_id
-          INNER JOIN booking ON booking.booking_id = booking_line.booking_id
-          WHERE game_unit.game_id = NEW.game_id
-            AND booking.booking_status_code IN ('SUBMITTED', 'CONFIRMED')
-            AND booking.rental_start >= CURRENT_DATE
-          FOR SHARE OF booking) AS future_booking;
+    -- Lukustame kõigi ühendatud tabelite read (broneering ja selle rida), et broneeringu seisundit
+    -- ega rea eksemplari ei muudetaks kontrolli ajal. Veateates näidatakse varaseima algusega broneeringut.
+    SELECT booking.booking_id
+    INTO v_booking_id
+    FROM game_unit
+    INNER JOIN booking_line ON booking_line.game_unit_id = game_unit.game_unit_id
+    INNER JOIN booking ON booking.booking_id = booking_line.booking_id
+    WHERE game_unit.game_id = NEW.game_id
+      AND booking.booking_status_code IN ('SUBMITTED', 'CONFIRMED')
+      AND booking.rental_start >= CURRENT_DATE
+    ORDER BY booking.rental_start, booking.booking_id
+    LIMIT 1
+    FOR SHARE;
 
-    IF v_booking_ids IS NOT NULL THEN
+    IF FOUND THEN
         RAISE EXCEPTION 'Mängu eksemplaridel on tulevikus algavaid broneeringuid'
             USING ERRCODE = 'check_violation',
                   SCHEMA = TG_TABLE_SCHEMA,
                   TABLE = TG_TABLE_NAME,
                   CONSTRAINT = 'game_no_future_bookings',
-                  DETAIL = format('Mäng %s, broneeringud %s', NEW.game_id, v_booking_ids),
+                  DETAIL = format('Mäng %s, nt broneering %s', NEW.game_id, v_booking_id),
                   HINT = 'Tühista enne tulevikus algavad esitatud ja kinnitatud broneeringud.';
     END IF;
     RETURN NEW;
@@ -334,16 +336,17 @@ BEGIN
     -- et selle aktiivsust ei muudetaks kontrolli ajal.
     PERFORM 1
     FROM tag
-    LEFT JOIN (tag_option
-               INNER JOIN game_characteristic
-                   ON game_characteristic.tag_option_id = tag_option.tag_option_id
-                  AND game_characteristic.game_id = NEW.game_id)
-        ON tag_option.tag_id = tag.tag_id
-       AND tag_option.is_active
     WHERE tag.is_required
       AND tag.is_active
-      AND tag_option.tag_option_id IS NULL
-    FOR SHARE OF tag;
+      AND NOT EXISTS (SELECT 1
+                      FROM tag_option
+                      INNER JOIN game_characteristic
+                          ON game_characteristic.tag_option_id = tag_option.tag_option_id
+                      WHERE tag_option.tag_id = tag.tag_id
+                        AND tag_option.is_active
+                        AND game_characteristic.game_id = NEW.game_id
+                      FOR SHARE)
+    FOR SHARE;
 
     IF FOUND THEN
         RAISE EXCEPTION 'Mängul puudub kohustusliku sildi valik'
@@ -765,15 +768,14 @@ COMMENT ON TRIGGER trg_tag_option_flag_single ON tag_option IS
 -- 7. Mängule määratav sildi valik
 -- ---------------------------------------------------------------------
 
-CREATE OR REPLACE FUNCTION f_trg_game_characteristic_rules()
+CREATE OR REPLACE FUNCTION f_trg_game_characteristic_active_option()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    PERFORM 1 FROM game WHERE game_id = NEW.game_id FOR UPDATE;
-
+    -- Lukustame valiku ja sildi, et neid ei muudetaks kontrolli ajal mitteaktiivseks.
     PERFORM 1
     FROM tag_option
     INNER JOIN tag ON tag.tag_id = tag_option.tag_id
@@ -781,15 +783,41 @@ BEGIN
       AND tag_option.is_active
       AND tag.is_active
     FOR SHARE;
+
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Mängule ei saa määrata mitteaktiivset valikut'
             USING ERRCODE = 'check_violation',
                   SCHEMA = TG_TABLE_SCHEMA,
                   TABLE = TG_TABLE_NAME,
-                  CONSTRAINT = 'game_characteristic_rules',
+                  CONSTRAINT = 'game_characteristic_active_option',
                   DETAIL = format('Mäng %s, valik %s', NEW.game_id, NEW.tag_option_id),
                   HINT = 'Nii valik kui ka selle silt peavad olema aktiivsed.';
     END IF;
+    RETURN NEW;
+END;
+$$;
+
+COMMENT ON FUNCTION f_trg_game_characteristic_active_option() IS
+'Ärireegel: mängule saab määrata ainult aktiivse valiku, mille silt on aktiivne (mitteaktiivne =
+pehmelt kustutatud). Muul juhul katkestab andmemuudatuse.';
+
+CREATE TRIGGER trg_game_characteristic_active_option
+    BEFORE INSERT OR UPDATE OF game_id, tag_option_id ON game_characteristic
+    FOR EACH ROW
+    EXECUTE FUNCTION f_trg_game_characteristic_active_option();
+
+COMMENT ON TRIGGER trg_game_characteristic_active_option ON game_characteristic IS
+'Kontrollib mängule sildi valiku määramisel, et valik ja selle silt on aktiivsed.';
+
+CREATE OR REPLACE FUNCTION f_trg_game_characteristic_single_choice()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    -- Lukustame mängu rea, et samaaegsed lisamised ei mööduks kontrollist.
+    PERFORM 1 FROM game WHERE game_id = NEW.game_id FOR UPDATE;
 
     PERFORM 1
     FROM tag_option AS new_option
@@ -809,7 +837,7 @@ BEGIN
             USING ERRCODE = 'unique_violation',
                   SCHEMA = TG_TABLE_SCHEMA,
                   TABLE = TG_TABLE_NAME,
-                  CONSTRAINT = 'game_characteristic_rules',
+                  CONSTRAINT = 'game_characteristic_single_choice',
                   DETAIL = format('Mäng %s, valik %s', NEW.game_id, NEW.tag_option_id),
                   HINT = 'Eemalda enne sama sildi teine valik.';
     END IF;
@@ -817,17 +845,16 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION f_trg_game_characteristic_rules() IS
-'Ärireeglid mängule sildi valiku määramisel (mängu rida lukustatakse, et samaaegsed lisamised ei
-mööduks kontrollist): 1) valik ja selle silt on aktiivsed (mitteaktiivne = pehmelt kustutatud);
-2) kui sildil is_multiple_choice = FALSE, on mängul selle sildi kohta ülimalt üks valik.';
+COMMENT ON FUNCTION f_trg_game_characteristic_single_choice() IS
+'Ärireegel: kui sildil is_multiple_choice = FALSE, on mängul selle sildi kohta ülimalt üks valik.
+Mängu rida lukustatakse, et samaaegsed lisamised ei mööduks kontrollist.';
 
-CREATE TRIGGER trg_game_characteristic_rules
+CREATE TRIGGER trg_game_characteristic_single_choice
     BEFORE INSERT OR UPDATE OF game_id, tag_option_id ON game_characteristic
     FOR EACH ROW
-    EXECUTE FUNCTION f_trg_game_characteristic_rules();
+    EXECUTE FUNCTION f_trg_game_characteristic_single_choice();
 
-COMMENT ON TRIGGER trg_game_characteristic_rules ON game_characteristic IS
-'Kontrollib mängule sildi valiku määramisel, et valik on aktiivne ja sildi valikute arvu reegel on täidetud.';
+COMMENT ON TRIGGER trg_game_characteristic_single_choice ON game_characteristic IS
+'Kontrollib mängule sildi valiku määramisel, et ühe valikuga sildil oleks mängul ülimalt üks valik.';
 
 COMMIT;
