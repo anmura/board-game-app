@@ -308,6 +308,11 @@ class DatabaseInitializerTest {
     void publicHasNoPrivilegesButAppRoleUsesViewsAndOperations() {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT has_function_privilege('public', 'f_trg_tag_immutable()', 'EXECUTE')", Boolean.class)).isFalse();
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT has_schema_privilege('public', 'public', 'USAGE')
+                    OR has_schema_privilege('public', 'public', 'CREATE')""", Boolean.class)).isFalse();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT has_schema_privilege('postgres_app', 'public', 'USAGE')", Boolean.class)).isTrue();
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT has_table_privilege('postgres_app', 'catalog_game', 'SELECT')", Boolean.class)).isTrue();
         assertThat(jdbcTemplate.queryForObject(

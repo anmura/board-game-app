@@ -21,6 +21,12 @@ BEGIN
 END;
 $$;
 
+-- Skeemides ei saa PUBLIC objekte luua ega neid kasutada; rakenduse roll saab
+-- skeemi public kasutusõiguse eraldi (jaotis 2). Kui skeem pole sinu oma,
+-- annab PostgreSQL hoiatuse ja õigused jäävad muutmata.
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+REVOKE ALL ON SCHEMA extensions FROM PUBLIC;
+
 REVOKE USAGE ON DOMAIN code_text, identifier_text, short_name, person_name, not_empty_text,
     money_amount, daily_price_amount, record_time, event_time, rental_date, sort_position FROM PUBLIC;
 
