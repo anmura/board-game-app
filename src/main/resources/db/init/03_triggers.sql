@@ -230,7 +230,7 @@ BEGIN
     IF FOUND THEN
         RAISE EXCEPTION 'Lõpetatud mängu andmeid ei saa muuta'
             USING ERRCODE = 'check_violation',
-                  CONSTRAINT = 'game_closed_immutable',
+                  CONSTRAINT = format('%s_closed_game', TG_TABLE_NAME),
                   DETAIL = format('Mäng %s (%s tabelis %s)', v_game_id, TG_OP, TG_TABLE_NAME),
                   HINT = 'Lõpetatud seisund on lõppseisund.';
     END IF;
