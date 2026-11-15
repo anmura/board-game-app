@@ -131,14 +131,17 @@ BEGIN
     -- (broneeringu esitamine lukustab samuti eksemplari read).
     PERFORM 1 FROM game_unit WHERE game_id = NEW.game_id FOR UPDATE;
 
-    SELECT string_agg(DISTINCT booking.booking_id::TEXT, ', ')
+    -- Lukustame leitud broneeringud, et nende seisundit ei muudetaks kontrolli ajal.
+    SELECT string_agg(DISTINCT future_booking.booking_id::TEXT, ', ')
     INTO v_booking_ids
-    FROM game_unit
-    INNER JOIN booking_line ON booking_line.game_unit_id = game_unit.game_unit_id
-    INNER JOIN booking ON booking.booking_id = booking_line.booking_id
-    WHERE game_unit.game_id = NEW.game_id
-      AND booking.booking_status_code IN ('SUBMITTED', 'CONFIRMED')
-      AND booking.rental_start >= CURRENT_DATE;
+    FROM (SELECT booking.booking_id
+          FROM game_unit
+          INNER JOIN booking_line ON booking_line.game_unit_id = game_unit.game_unit_id
+          INNER JOIN booking ON booking.booking_id = booking_line.booking_id
+          WHERE game_unit.game_id = NEW.game_id
+            AND booking.booking_status_code IN ('SUBMITTED', 'CONFIRMED')
+            AND booking.rental_start >= CURRENT_DATE
+          FOR SHARE OF booking) AS future_booking;
 
     IF v_booking_ids IS NOT NULL THEN
         RAISE EXCEPTION 'Mängu eksemplaridel on tulevikus algavaid broneeringuid'
@@ -342,15 +345,22 @@ BEGIN
     WHERE game_characteristic.game_id = NEW.game_id
     FOR SHARE;
 
-    IF EXISTS (SELECT tag_id
-               FROM tag
-               WHERE is_required AND is_active
-               EXCEPT
-               SELECT tag_option.tag_id
-               FROM game_characteristic
-               INNER JOIN tag_option ON tag_option.tag_option_id = game_characteristic.tag_option_id
-               WHERE game_characteristic.game_id = NEW.game_id
-                 AND tag_option.is_active) THEN
+    -- Kohustuslik aktiivne silt, millel pole mängule määratud aktiivset valikut. Lukustame sildi,
+    -- et selle aktiivsust ei muudetaks kontrolli ajal.
+    PERFORM 1
+    FROM tag
+    LEFT JOIN (tag_option
+               INNER JOIN game_characteristic
+                   ON game_characteristic.tag_option_id = tag_option.tag_option_id
+                  AND game_characteristic.game_id = NEW.game_id)
+        ON tag_option.tag_id = tag.tag_id
+       AND tag_option.is_active
+    WHERE tag.is_required
+      AND tag.is_active
+      AND tag_option.tag_option_id IS NULL
+    FOR SHARE OF tag;
+
+    IF FOUND THEN
         RAISE EXCEPTION 'Mängul puudub kohustusliku sildi valik'
             USING ERRCODE = 'check_violation',
                   CONSTRAINT = 'game_activation_required_tags',
@@ -417,19 +427,22 @@ BEGIN
     -- sama eksemplari kattuvateks perioodideks määrata.
     PERFORM 1 FROM game_unit WHERE game_unit_id = NEW.game_unit_id FOR UPDATE;
 
-    IF EXISTS (
-        SELECT 1
-        FROM booking AS this_booking
-        INNER JOIN booking_line AS other_line
-            ON other_line.game_unit_id = NEW.game_unit_id
-           AND other_line.booking_id <> NEW.booking_id
-        INNER JOIN booking AS other_booking
-            ON other_booking.booking_id = other_line.booking_id
-        WHERE this_booking.booking_id = NEW.booking_id
-          AND this_booking.booking_status_code <> 'DRAFT'
-          AND other_booking.booking_status_code IN ('SUBMITTED', 'CONFIRMED', 'ISSUED')
-          AND daterange(other_booking.rental_start, other_booking.rental_end, '[]')
-           && daterange(this_booking.rental_start, this_booking.rental_end, '[]')) THEN
+    -- Lukustame ka kattuvad broneeringud, et nende seisundit ega perioodi ei muudetaks kontrolli ajal.
+    PERFORM 1
+    FROM booking AS this_booking
+    INNER JOIN booking_line AS other_line
+        ON other_line.game_unit_id = NEW.game_unit_id
+       AND other_line.booking_id <> NEW.booking_id
+    INNER JOIN booking AS other_booking
+        ON other_booking.booking_id = other_line.booking_id
+    WHERE this_booking.booking_id = NEW.booking_id
+      AND this_booking.booking_status_code <> 'DRAFT'
+      AND other_booking.booking_status_code IN ('SUBMITTED', 'CONFIRMED', 'ISSUED')
+      AND daterange(other_booking.rental_start, other_booking.rental_end, '[]')
+       && daterange(this_booking.rental_start, this_booking.rental_end, '[]')
+    FOR SHARE;
+
+    IF FOUND THEN
         RAISE EXCEPTION 'Eksemplar on sellel perioodil juba broneeritud'
             USING ERRCODE = 'exclusion_violation',
                   CONSTRAINT = 'booking_line_unit_overlap',
@@ -513,13 +526,17 @@ SET search_path = public, pg_temp
 AS $$
 BEGIN
     IF TG_OP IN ('INSERT', 'UPDATE') THEN
-        PERFORM 1 FROM booking WHERE booking_id IN (SELECT booking_id FROM new_line) FOR UPDATE;
+        -- Lukustame read enne arvutamist kindlas järjekorras (ummikseisu vältimiseks), et järgmine
+        -- lause näeks samaaegselt lisatud ridu. NO KEY UPDATE on sama lukk, mille võtaks UPDATE.
+        PERFORM 1 FROM booking WHERE booking_id IN (SELECT booking_id FROM new_line)
+        ORDER BY booking_id FOR NO KEY UPDATE;
         UPDATE booking
         SET total_price = f_calculate_booking_total_price(booking_id, rental_start, rental_end)
         WHERE booking_id IN (SELECT booking_id FROM new_line);
     END IF;
     IF TG_OP IN ('DELETE', 'UPDATE') THEN
-        PERFORM 1 FROM booking WHERE booking_id IN (SELECT booking_id FROM old_line) FOR UPDATE;
+        PERFORM 1 FROM booking WHERE booking_id IN (SELECT booking_id FROM old_line)
+        ORDER BY booking_id FOR NO KEY UPDATE;
         UPDATE booking
         SET total_price = f_calculate_booking_total_price(booking_id, rental_start, rental_end)
         WHERE booking_id IN (SELECT booking_id FROM old_line);
@@ -568,21 +585,30 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
+DECLARE
+    v_is_admin BOOLEAN;
 BEGIN
     -- Lukustame halduri rollid, et kaks samaaegset tehingut ei saaks
     -- eemaldada kahte viimast haldurit korraga.
     PERFORM 1 FROM role_assignment WHERE role_code = 'ADMIN' FOR UPDATE;
 
-    IF EXISTS (SELECT 1
-               FROM role_assignment
-               WHERE app_user_id = OLD.app_user_id
-                 AND role_code = 'ADMIN')
-       AND NOT EXISTS (SELECT 1
-                       FROM role_assignment
-                       INNER JOIN app_user USING (app_user_id)
-                       WHERE role_assignment.role_code = 'ADMIN'
-                         AND app_user.app_user_status_code = 'ACTIVE'
-                         AND role_assignment.app_user_id <> OLD.app_user_id) THEN
+    PERFORM 1
+    FROM role_assignment
+    WHERE app_user_id = OLD.app_user_id
+      AND role_code = 'ADMIN'
+    FOR SHARE;
+    v_is_admin := FOUND;
+
+    -- Lukustame teised aktiivsed haldurid, et neid ei blokeeritaks kontrolli ajal.
+    PERFORM 1
+    FROM role_assignment
+    INNER JOIN app_user USING (app_user_id)
+    WHERE role_assignment.role_code = 'ADMIN'
+      AND app_user.app_user_status_code = 'ACTIVE'
+      AND role_assignment.app_user_id <> OLD.app_user_id
+    FOR SHARE;
+
+    IF v_is_admin AND NOT FOUND THEN
         RAISE EXCEPTION 'Süsteemis peab jääma vähemalt üks aktiivne haldur'
             USING ERRCODE = 'check_violation',
                   CONSTRAINT = 'app_user_role_assignment_last_active_admin',
@@ -705,12 +731,15 @@ BEGIN
     -- korraga valikut lisada.
     PERFORM 1 FROM tag WHERE tag_id = NEW.tag_id FOR UPDATE;
 
-    IF EXISTS (SELECT 1
-               FROM tag
-               INNER JOIN tag_option ON tag_option.tag_id = tag.tag_id
-               WHERE tag.tag_id = NEW.tag_id
-                 AND tag.tag_type_code = 'FLAG'
-                 AND tag_option.tag_option_id <> NEW.tag_option_id) THEN
+    PERFORM 1
+    FROM tag
+    INNER JOIN tag_option ON tag_option.tag_id = tag.tag_id
+    WHERE tag.tag_id = NEW.tag_id
+      AND tag.tag_type_code = 'FLAG'
+      AND tag_option.tag_option_id <> NEW.tag_option_id
+    FOR SHARE;
+
+    IF FOUND THEN
         RAISE EXCEPTION 'Lipul saab olla ainult üks valik'
             USING ERRCODE = 'unique_violation',
                   CONSTRAINT = 'tag_option_flag_single',
@@ -761,17 +790,20 @@ BEGIN
                   HINT = 'Nii valik kui ka selle silt peavad olema aktiivsed.';
     END IF;
 
-    IF EXISTS (SELECT 1
-               FROM tag_option AS new_option
-               INNER JOIN tag ON tag.tag_id = new_option.tag_id
-               INNER JOIN tag_option AS other_option
-                   ON other_option.tag_id = tag.tag_id
-                  AND other_option.tag_option_id <> new_option.tag_option_id
-               INNER JOIN game_characteristic
-                   ON game_characteristic.tag_option_id = other_option.tag_option_id
-                  AND game_characteristic.game_id = NEW.game_id
-               WHERE new_option.tag_option_id = NEW.tag_option_id
-                 AND tag.is_multiple_choice = FALSE) THEN
+    PERFORM 1
+    FROM tag_option AS new_option
+    INNER JOIN tag ON tag.tag_id = new_option.tag_id
+    INNER JOIN tag_option AS other_option
+        ON other_option.tag_id = tag.tag_id
+       AND other_option.tag_option_id <> new_option.tag_option_id
+    INNER JOIN game_characteristic
+        ON game_characteristic.tag_option_id = other_option.tag_option_id
+       AND game_characteristic.game_id = NEW.game_id
+    WHERE new_option.tag_option_id = NEW.tag_option_id
+      AND tag.is_multiple_choice = FALSE
+    FOR SHARE;
+
+    IF FOUND THEN
         RAISE EXCEPTION 'Mängul saab selle sildi kohta olla ainult üks valik'
             USING ERRCODE = 'unique_violation',
                   CONSTRAINT = 'game_characteristic_rules',

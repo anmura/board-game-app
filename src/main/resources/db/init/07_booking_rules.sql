@@ -108,16 +108,20 @@ BEGIN
     WHERE booking_line.booking_id = NEW.booking_id
     FOR UPDATE OF game_unit;
 
-    IF EXISTS (SELECT 1
-               FROM booking_line AS this_line
-               INNER JOIN booking_line AS other_line
-                   ON other_line.game_unit_id = this_line.game_unit_id
-                  AND other_line.booking_id <> this_line.booking_id
-               INNER JOIN booking AS other_booking ON other_booking.booking_id = other_line.booking_id
-               WHERE this_line.booking_id = NEW.booking_id
-                 AND other_booking.booking_status_code IN ('SUBMITTED', 'CONFIRMED', 'ISSUED')
-                 AND daterange(other_booking.rental_start, other_booking.rental_end, '[]')
-                  && daterange(NEW.rental_start, NEW.rental_end, '[]')) THEN
+    -- Lukustame ka kattuvad broneeringud, et nende seisundit ega perioodi ei muudetaks kontrolli ajal.
+    PERFORM 1
+    FROM booking_line AS this_line
+    INNER JOIN booking_line AS other_line
+        ON other_line.game_unit_id = this_line.game_unit_id
+       AND other_line.booking_id <> this_line.booking_id
+    INNER JOIN booking AS other_booking ON other_booking.booking_id = other_line.booking_id
+    WHERE this_line.booking_id = NEW.booking_id
+      AND other_booking.booking_status_code IN ('SUBMITTED', 'CONFIRMED', 'ISSUED')
+      AND daterange(other_booking.rental_start, other_booking.rental_end, '[]')
+       && daterange(NEW.rental_start, NEW.rental_end, '[]')
+    FOR SHARE OF other_line, other_booking;
+
+    IF FOUND THEN
         RAISE EXCEPTION 'Eksemplar on sellel perioodil juba broneeritud'
             USING ERRCODE = 'exclusion_violation',
                   CONSTRAINT = 'booking_submit_units_free',
@@ -267,10 +271,12 @@ AS $$
 DECLARE
     v_rental_start booking.rental_start%TYPE;
 BEGIN
+    -- Ostukorv lukustatakse enne ridade hindade fikseerimist, et selle seisundit ja rendiperioodi
+    -- ei muudetaks vahepeal. NO KEY UPDATE on sama lukk, mille võtab hilisem UPDATE booking.
     SELECT rental_start INTO v_rental_start
     FROM booking
     WHERE booking_id = p_booking_id AND app_user_id = p_app_user_id AND booking_status_code = 'DRAFT'
-    FOR UPDATE;
+    FOR NO KEY UPDATE;
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Kasutajal pole sellist ostukorvi'
