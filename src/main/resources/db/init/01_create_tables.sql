@@ -204,7 +204,7 @@ CREATE TABLE game (
         REFERENCES app_user (app_user_id),
     CONSTRAINT fk_game_updated_by_app_user FOREIGN KEY (updated_by_app_user_id)
         REFERENCES app_user (app_user_id),
-    CONSTRAINT chk_game_name_not_empty CHECK (game_name !~ '^[[:space:]]*$'),
+    CONSTRAINT chk_game_game_name_not_empty CHECK (game_name !~ '^[[:space:]]*$'),
     CONSTRAINT chk_game_release_year_range CHECK (release_year BETWEEN 1900 AND 2100),
     CONSTRAINT chk_game_updated_at_not_before_created_at CHECK (updated_at >= created_at)
 ) WITH (fillfactor = 90);
