@@ -44,7 +44,7 @@ WHERE email IN ('mari.tamm@lauamang.ee', 'jaan.kask@lauamang.ee');
 -- 2. Sildid ja valikud
 -- ---------------------------------------------------------------------
 
-INSERT INTO tag (tag_type_code, tag_name, description, is_required, is_multiple_choice, sort_order)
+INSERT INTO tag (tag_type_code, tag_name, tag_description, is_required, is_multiple_choice, sort_order)
 VALUES ('LIST', 'Žanr', 'Mängu liik; mängul võib olla mitu žanri', TRUE, TRUE, 1),
        ('SCALE', 'Mängijate arv', 'Mitu mängijat saab korraga mängida (vahemik)', TRUE, TRUE, 2),
        ('SCALE', 'Raskusaste', 'Kui keeruline on reegleid õppida ja mängida', TRUE, FALSE, 3),
@@ -96,11 +96,11 @@ WHERE tag_name = 'Hooaeg';
 -- piltide ja eksemplaride lisamist (vt jaotis 4).
 -- ---------------------------------------------------------------------
 
-INSERT INTO game (game_code, game_name, description, daily_price, release_year, created_by_app_user_id,
+INSERT INTO game (game_code, game_name, game_description, daily_price, release_year, created_by_app_user_id,
                   updated_by_app_user_id, created_at, updated_at)
 SELECT game_data.game_code,
        game_data.game_name,
-       game_data.description,
+       game_data.game_description,
        game_data.daily_price,
        game_data.release_year,
        admin_user.app_user_id,
@@ -108,7 +108,7 @@ SELECT game_data.game_code,
        CURRENT_TIMESTAMP(0) - INTERVAL '70 days', CURRENT_TIMESTAMP (0) - INTERVAL '70 days'
 FROM (VALUES
     ('CATAN', 'Catani asustajad', 'Kauplemis- ja ehitusmäng, kus mängijad rajavad saarele asulaid ja teid.', 3.00, 1995), ('CARC', 'Carcassonne', 'Plaatide paigutamise mäng keskaegse Prantsusmaa maastikul.', 2.50, 2000), ('TTR-EU', 'Piletit, palun! Euroopa', 'Raudteeliinide ehitamise mäng Euroopa kaardil.', 3.50, 2005), ('DIXIT', 'Dixit', 'Fantaasiapiltidega jutustamis- ja äraarvamismäng.', 2.50, 2008), ('CODENAMES', 'Koodnimed', 'Meeskondlik sõnamäng, kus kapten vihjab ühe sõnaga.', 2.00, 2015), ('PANDEMIC', 'Pandeemia', 'Koostöömäng, kus mängijad peatavad nelja haiguse leviku.', 3.50, 2008), ('7WONDERS', '7 maailmaimet', 'Kaardimäng tsivilisatsiooni arendamisest kolme ajastu jooksul.', 4.00, 2010), ('AZUL', 'Azul', 'Mosaiigiplaatide kogumise ja paigutamise mäng.', 3.00, 2017), ('ALIAS', 'Alias', 'Seletamismäng: seleta sõna, ilma seda ennast ütlemata.', 2.00, 1989), ('TFM', 'Terraformeerides Marsi', 'Pikk strateegiamäng Marsi elamiskõlblikuks muutmisest.', 5.00, 2016), ('MONOPOLY', 'Monopol', 'Kinnisvaratehingute klassika.', 2.00, 1935), ('RISK', 'Risk', 'Maailma vallutamise strateegiamäng.', 2.50, 1959)
-    ) AS game_data (game_code, game_name, description, daily_price, release_year)
+    ) AS game_data (game_code, game_name, game_description, daily_price, release_year)
     CROSS JOIN (SELECT app_user_id FROM app_user WHERE email = 'mari.tamm@lauamang.ee') AS admin_user;
 
 INSERT INTO game_photo (game_id, image_url, caption, sort_order)
@@ -292,7 +292,7 @@ SET game_unit_status_code = 'INACTIVE'
 WHERE inventory_number = 'MONOPOLY-001';
 
 -- Hooldusmärge, mis ei ole seotud broneeringuga.
-INSERT INTO game_unit_note (game_unit_id, game_unit_note_type_code, description, created_at)
+INSERT INTO game_unit_note (game_unit_id, game_unit_note_type_code, game_unit_note_description, created_at)
 SELECT game_unit_id, 'MISSING', 'Pärast inventuuri puudub üks tee tükk', CURRENT_TIMESTAMP(0) - INTERVAL '12 days'
 FROM game_unit
 WHERE inventory_number = 'CATAN-003';
@@ -327,7 +327,7 @@ SET booking_status_code = 'RETURNED',
     submitted_at        = CURRENT_TIMESTAMP(0) - INTERVAL '28 days', confirmed_at = CURRENT_TIMESTAMP (0) - INTERVAL '27 days', issued_at = CURRENT_TIMESTAMP (0) - INTERVAL '25 days', returned_at = CURRENT_TIMESTAMP (0) - INTERVAL '22 days'
 WHERE booking_id = v_booking_id;
 
-INSERT INTO game_unit_note (game_unit_id, game_unit_note_type_code, booking_line_id, description, created_at)
+INSERT INTO game_unit_note (game_unit_id, game_unit_note_type_code, booking_line_id, game_unit_note_description, created_at)
 SELECT booking_line.game_unit_id,
        'DAMAGE',
        booking_line.booking_line_id,

@@ -128,7 +128,7 @@ class DatabaseInitializerTest {
     @Test
     void unitNoteIsUniquePerUnitAndTime() {
         assertThatThrownBy(() -> jdbcTemplate.update("""
-                INSERT INTO game_unit_note (game_unit_id, game_unit_note_type_code, description, created_at)
+                INSERT INTO game_unit_note (game_unit_id, game_unit_note_type_code, game_unit_note_description, created_at)
                 SELECT game_unit_id, game_unit_note_type_code, 'Kordus', created_at
                 FROM game_unit_note
                 LIMIT 1"""))

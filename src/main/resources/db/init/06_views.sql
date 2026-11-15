@@ -17,7 +17,7 @@ CREATE OR REPLACE VIEW catalog_game WITH (security_barrier) AS
 SELECT game.game_id,
        game.game_code,
        game.game_name AS game_name,
-       game.description AS game_description,
+       game.game_description AS game_description,
        game.daily_price,
        game.release_year,
        (SELECT game_photo.image_url

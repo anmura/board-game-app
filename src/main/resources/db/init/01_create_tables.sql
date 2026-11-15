@@ -81,23 +81,23 @@ CREATE DOMAIN sort_position AS SMALLINT NOT NULL
 CREATE TABLE app_user_status (
     app_user_status_code code_text,
     app_user_status_name short_name,
-    description          not_empty_text,
+    app_user_status_description not_empty_text,
     CONSTRAINT pk_app_user_status PRIMARY KEY (app_user_status_code)
 ) WITH (fillfactor = 90);
 CREATE UNIQUE INDEX ak_app_user_status_name ON app_user_status (lower(app_user_status_name));
 
 CREATE TABLE user_role (
     role_code   code_text,
-    role_name   short_name,
-    description not_empty_text,
+    user_role_name short_name,
+    user_role_description not_empty_text,
     CONSTRAINT pk_user_role PRIMARY KEY (role_code)
 ) WITH (fillfactor = 90);
-CREATE UNIQUE INDEX ak_user_role_name ON user_role (lower(role_name));
+CREATE UNIQUE INDEX ak_user_role_name ON user_role (lower(user_role_name));
 
 CREATE TABLE game_status (
     game_status_code code_text,
     game_status_name short_name,
-    description      not_empty_text,
+    game_status_description not_empty_text,
     CONSTRAINT pk_game_status PRIMARY KEY (game_status_code)
 ) WITH (fillfactor = 90);
 CREATE UNIQUE INDEX ak_game_status_name ON game_status (lower(game_status_name));
@@ -105,7 +105,7 @@ CREATE UNIQUE INDEX ak_game_status_name ON game_status (lower(game_status_name))
 CREATE TABLE tag_type (
     tag_type_code code_text,
     tag_type_name short_name,
-    description   not_empty_text,
+    tag_type_description not_empty_text,
     CONSTRAINT pk_tag_type PRIMARY KEY (tag_type_code)
 ) WITH (fillfactor = 90);
 CREATE UNIQUE INDEX ak_tag_type_name ON tag_type (lower(tag_type_name));
@@ -113,7 +113,7 @@ CREATE UNIQUE INDEX ak_tag_type_name ON tag_type (lower(tag_type_name));
 CREATE TABLE game_unit_status (
     game_unit_status_code code_text,
     game_unit_status_name short_name,
-    description           not_empty_text,
+    game_unit_status_description not_empty_text,
     CONSTRAINT pk_game_unit_status PRIMARY KEY (game_unit_status_code)
 ) WITH (fillfactor = 90);
 CREATE UNIQUE INDEX ak_game_unit_status_name ON game_unit_status (lower(game_unit_status_name));
@@ -121,7 +121,7 @@ CREATE UNIQUE INDEX ak_game_unit_status_name ON game_unit_status (lower(game_uni
 CREATE TABLE game_unit_note_type (
     game_unit_note_type_code code_text,
     game_unit_note_type_name short_name,
-    description              not_empty_text,
+    game_unit_note_type_description not_empty_text,
     CONSTRAINT pk_game_unit_note_type PRIMARY KEY (game_unit_note_type_code)
 ) WITH (fillfactor = 90);
 CREATE UNIQUE INDEX ak_game_unit_note_type_name ON game_unit_note_type (lower(game_unit_note_type_name));
@@ -129,7 +129,7 @@ CREATE UNIQUE INDEX ak_game_unit_note_type_name ON game_unit_note_type (lower(ga
 CREATE TABLE booking_status (
     booking_status_code code_text,
     booking_status_name short_name,
-    description         not_empty_text,
+    booking_status_description not_empty_text,
     CONSTRAINT pk_booking_status PRIMARY KEY (booking_status_code)
 ) WITH (fillfactor = 90);
 CREATE UNIQUE INDEX ak_booking_status_name ON booking_status (lower(booking_status_name));
@@ -190,7 +190,7 @@ CREATE TABLE game (
     game_status_code       code_text DEFAULT 'PENDING',
     game_code              identifier_text,
     game_name              VARCHAR(100) NOT NULL,
-    description            not_empty_text,
+    game_description       not_empty_text,
     daily_price            daily_price_amount NOT NULL,
     release_year           SMALLINT,
     created_at             record_time,
@@ -233,7 +233,7 @@ CREATE TABLE tag (
     tag_id          INTEGER GENERATED ALWAYS AS IDENTITY,
     tag_type_code   code_text,
     tag_name        short_name,
-    description     not_empty_text,
+    tag_description not_empty_text,
     is_required     BOOLEAN NOT NULL DEFAULT FALSE,
     is_multiple_choice BOOLEAN NOT NULL DEFAULT FALSE,
     sort_order      sort_position,
@@ -378,7 +378,7 @@ CREATE TABLE game_unit_note (
     game_unit_id             INTEGER NOT NULL,
     game_unit_note_type_code code_text,
     booking_line_id          INTEGER,                         -- rida, mille tagastamisel kahjustus avastati
-    description              not_empty_text NOT NULL,
+    game_unit_note_description not_empty_text NOT NULL,
     created_at               record_time,
     CONSTRAINT pk_game_unit_note PRIMARY KEY (game_unit_note_id),
     -- Eksemplari kohta saab samal hetkel (sekundi täpsusega) lisada ühe märkuse.

@@ -630,11 +630,11 @@ COMMENT ON FUNCTION f_trg_tag_immutable() IS
 peavad jääma kehtivaks. Lubatud on ainult aktiivsuse (is_active) muutmine.';
 
 CREATE TRIGGER trg_tag_immutable
-    BEFORE UPDATE OF tag_type_code, tag_name, description, is_required, is_multiple_choice, sort_order ON tag
+    BEFORE UPDATE OF tag_type_code, tag_name, tag_description, is_required, is_multiple_choice, sort_order ON tag
     FOR EACH ROW
-    WHEN ((OLD.tag_type_code, OLD.tag_name, OLD.description, OLD.is_required, OLD.is_multiple_choice, OLD.sort_order)
+    WHEN ((OLD.tag_type_code, OLD.tag_name, OLD.tag_description, OLD.is_required, OLD.is_multiple_choice, OLD.sort_order)
           IS DISTINCT FROM
-          (NEW.tag_type_code, NEW.tag_name, NEW.description, NEW.is_required, NEW.is_multiple_choice, NEW.sort_order))
+          (NEW.tag_type_code, NEW.tag_name, NEW.tag_description, NEW.is_required, NEW.is_multiple_choice, NEW.sort_order))
     EXECUTE FUNCTION f_trg_tag_immutable();
 
 COMMENT ON TRIGGER trg_tag_immutable ON tag IS
