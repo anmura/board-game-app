@@ -21,6 +21,8 @@ AS $$
 BEGIN
     RAISE EXCEPTION 'Mängu seisundi üleminek pole lubatud'
         USING ERRCODE = 'check_violation',
+              SCHEMA = TG_TABLE_SCHEMA,
+              TABLE = TG_TABLE_NAME,
               CONSTRAINT = 'game_status_transition',
               DETAIL = format('Mäng %s: %s -> %s', NEW.game_id, OLD.game_status_code, NEW.game_status_code),
               HINT = 'Lubatud: PENDING -> ACTIVE, ACTIVE -> INACTIVE, INACTIVE -> ACTIVE, PENDING/ACTIVE/INACTIVE -> CLOSED';
@@ -57,6 +59,8 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Mängul puudub pilt'
             USING ERRCODE = 'check_violation',
+                  SCHEMA = TG_TABLE_SCHEMA,
+                  TABLE = TG_TABLE_NAME,
                   CONSTRAINT = 'game_activation_photo',
                   DETAIL = format('Mäng %s', NEW.game_id),
                   HINT = 'Lisa mängule enne aktiveerimist vähemalt üks pilt.';
@@ -96,6 +100,8 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Mängul puudub aktiivne eksemplar'
             USING ERRCODE = 'check_violation',
+                  SCHEMA = TG_TABLE_SCHEMA,
+                  TABLE = TG_TABLE_NAME,
                   CONSTRAINT = 'game_activation_active_unit',
                   DETAIL = format('Mäng %s', NEW.game_id),
                   HINT = 'Lisa mängule enne aktiveerimist vähemalt üks aktiivne eksemplar.';
@@ -146,6 +152,8 @@ BEGIN
     IF v_booking_ids IS NOT NULL THEN
         RAISE EXCEPTION 'Mängu eksemplaridel on tulevikus algavaid broneeringuid'
             USING ERRCODE = 'check_violation',
+                  SCHEMA = TG_TABLE_SCHEMA,
+                  TABLE = TG_TABLE_NAME,
                   CONSTRAINT = 'game_no_future_bookings',
                   DETAIL = format('Mäng %s, broneeringud %s', NEW.game_id, v_booking_ids),
                   HINT = 'Tühista enne tulevikus algavad esitatud ja kinnitatud broneeringud.';
@@ -179,6 +187,8 @@ AS $$
 BEGIN
     RAISE EXCEPTION 'Lõpetatud mängu andmeid ei saa muuta'
         USING ERRCODE = 'check_violation',
+              SCHEMA = TG_TABLE_SCHEMA,
+              TABLE = TG_TABLE_NAME,
               CONSTRAINT = 'game_closed_immutable',
               DETAIL = format('Mäng %s', OLD.game_id),
               HINT = 'Lõpetatud seisund on lõppseisund.';
@@ -230,6 +240,8 @@ BEGIN
     IF FOUND THEN
         RAISE EXCEPTION 'Lõpetatud mängu andmeid ei saa muuta'
             USING ERRCODE = 'check_violation',
+                  SCHEMA = TG_TABLE_SCHEMA,
+                  TABLE = TG_TABLE_NAME,
                   CONSTRAINT = format('%s_closed_game', TG_TABLE_NAME),
                   DETAIL = format('Mäng %s (%s tabelis %s)', v_game_id, TG_OP, TG_TABLE_NAME),
                   HINT = 'Lõpetatud seisund on lõppseisund.';
@@ -282,6 +294,8 @@ AS $$
 BEGIN
     RAISE EXCEPTION 'Mängu koodi saab muuta ainult ootel mängul'
         USING ERRCODE = 'check_violation',
+              SCHEMA = TG_TABLE_SCHEMA,
+              TABLE = TG_TABLE_NAME,
               CONSTRAINT = 'game_code_pending_only',
               DETAIL = format('Mäng %s on seisundis %s: %s -> %s', OLD.game_id, OLD.game_status_code,
                               OLD.game_code, NEW.game_code),
@@ -334,6 +348,8 @@ BEGIN
     IF FOUND THEN
         RAISE EXCEPTION 'Mängul puudub kohustusliku sildi valik'
             USING ERRCODE = 'check_violation',
+                  SCHEMA = TG_TABLE_SCHEMA,
+                  TABLE = TG_TABLE_NAME,
                   CONSTRAINT = 'game_activation_required_tags',
                   DETAIL = format('Mäng %s', NEW.game_id),
                   HINT = 'Määra mängule kõigi kohustuslike siltide valikud (vt vaade game_missing_required_tag).';
@@ -365,6 +381,8 @@ AS $$
 BEGIN
     RAISE EXCEPTION 'Mängu ei saa kustutada'
         USING ERRCODE = 'check_violation',
+              SCHEMA = TG_TABLE_SCHEMA,
+              TABLE = TG_TABLE_NAME,
               CONSTRAINT = 'game_soft_delete_only',
               DETAIL = format('Mäng %s on seisundis %s', OLD.game_id, OLD.game_status_code),
               HINT = 'Mäng kustutatakse pehmelt: muuda see lõpetatuks (f_end_game).';
@@ -416,6 +434,8 @@ BEGIN
     IF FOUND THEN
         RAISE EXCEPTION 'Eksemplar on sellel perioodil juba broneeritud'
             USING ERRCODE = 'exclusion_violation',
+                  SCHEMA = TG_TABLE_SCHEMA,
+                  TABLE = TG_TABLE_NAME,
                   CONSTRAINT = 'booking_line_unit_overlap',
                   DETAIL = format('Eksemplar %s, broneering %s', NEW.game_unit_id, NEW.booking_id),
                   HINT = 'Vali teine eksemplar või muu rendiperiood.';
@@ -582,6 +602,8 @@ BEGIN
     IF v_is_admin AND NOT FOUND THEN
         RAISE EXCEPTION 'Süsteemis peab jääma vähemalt üks aktiivne haldur'
             USING ERRCODE = 'check_violation',
+                  SCHEMA = TG_TABLE_SCHEMA,
+                  TABLE = TG_TABLE_NAME,
                   CONSTRAINT = 'app_user_role_assignment_last_active_admin',
                   DETAIL = format('Kasutaja %s on viimane aktiivne haldur (%s tabelis %s)', OLD.app_user_id, TG_OP, TG_TABLE_NAME),
                   HINT = 'Anna enne halduri roll mõnele teisele aktiivsele kasutajale.';
@@ -629,6 +651,8 @@ AS $$
 BEGIN
     RAISE EXCEPTION 'Sildi andmeid ei saa pärast lisamist muuta'
         USING ERRCODE = 'check_violation',
+              SCHEMA = TG_TABLE_SCHEMA,
+              TABLE = TG_TABLE_NAME,
               CONSTRAINT = 'tag_tag_option_immutable',
               DETAIL = format('Tabel %s, rida %s', TG_TABLE_NAME, to_jsonb(OLD)),
               HINT = 'Muuta saab ainult aktiivsust; vale silt deaktiveeri ja loo uus.';
@@ -668,6 +692,8 @@ AS $$
 BEGIN
     RAISE EXCEPTION 'Aktiivset silti ei saa kustutada'
         USING ERRCODE = 'check_violation',
+              SCHEMA = TG_TABLE_SCHEMA,
+              TABLE = TG_TABLE_NAME,
               CONSTRAINT = 'tag_delete_inactive_only',
               DETAIL = format('Silt %s (%s)', OLD.tag_id, OLD.tag_name),
               HINT = 'Muuda silt enne mitteaktiivseks.';
@@ -713,6 +739,8 @@ BEGIN
     IF FOUND THEN
         RAISE EXCEPTION 'Lipul saab olla ainult üks valik'
             USING ERRCODE = 'unique_violation',
+                  SCHEMA = TG_TABLE_SCHEMA,
+                  TABLE = TG_TABLE_NAME,
                   CONSTRAINT = 'tag_option_flag_single',
                   DETAIL = format('Silt %s, uus valik %s', NEW.tag_id, NEW.tag_option_name),
                   HINT = 'Lipu ainus valik on "Jah".';
@@ -756,6 +784,8 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Mängule ei saa määrata mitteaktiivset valikut'
             USING ERRCODE = 'check_violation',
+                  SCHEMA = TG_TABLE_SCHEMA,
+                  TABLE = TG_TABLE_NAME,
                   CONSTRAINT = 'game_characteristic_rules',
                   DETAIL = format('Mäng %s, valik %s', NEW.game_id, NEW.tag_option_id),
                   HINT = 'Nii valik kui ka selle silt peavad olema aktiivsed.';
@@ -777,6 +807,8 @@ BEGIN
     IF FOUND THEN
         RAISE EXCEPTION 'Mängul saab selle sildi kohta olla ainult üks valik'
             USING ERRCODE = 'unique_violation',
+                  SCHEMA = TG_TABLE_SCHEMA,
+                  TABLE = TG_TABLE_NAME,
                   CONSTRAINT = 'game_characteristic_rules',
                   DETAIL = format('Mäng %s, valik %s', NEW.game_id, NEW.tag_option_id),
                   HINT = 'Eemalda enne sama sildi teine valik.';

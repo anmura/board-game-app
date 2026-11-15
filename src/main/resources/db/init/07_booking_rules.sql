@@ -22,6 +22,8 @@ AS $$
 BEGIN
     RAISE EXCEPTION 'Broneeringu seisundi üleminek pole lubatud'
         USING ERRCODE = 'check_violation',
+              SCHEMA = TG_TABLE_SCHEMA,
+              TABLE = TG_TABLE_NAME,
               CONSTRAINT = 'booking_status_transition',
               DETAIL = format('Broneering %s: %s -> %s', NEW.booking_id, OLD.booking_status_code, NEW.booking_status_code),
               HINT = 'Vaata broneeringu seisundidiagrammi.';
@@ -56,6 +58,8 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM booking_line WHERE booking_id = NEW.booking_id FOR SHARE) THEN
         RAISE EXCEPTION 'Tühja ostukorvi ei saa esitada'
             USING ERRCODE = 'check_violation',
+                  SCHEMA = TG_TABLE_SCHEMA,
+                  TABLE = TG_TABLE_NAME,
                   CONSTRAINT = 'booking_submit_complete',
                   DETAIL = format('Broneering %s', NEW.booking_id),
                   HINT = 'Lisa ostukorvi vähemalt üks mäng.';
@@ -71,6 +75,8 @@ BEGIN
                FOR SHARE) THEN
         RAISE EXCEPTION 'Mittetäielikku broneeringut ei saa esitada'
             USING ERRCODE = 'check_violation',
+                  SCHEMA = TG_TABLE_SCHEMA,
+                  TABLE = TG_TABLE_NAME,
                   CONSTRAINT = 'booking_submit_complete',
                   DETAIL = format('Broneering %s', NEW.booking_id),
                   HINT = 'Igal real peab olema aktiivse mängu aktiivne eksemplar ja päevahind; kasuta f_submit_booking.';
@@ -124,6 +130,8 @@ BEGIN
     IF FOUND THEN
         RAISE EXCEPTION 'Eksemplar on sellel perioodil juba broneeritud'
             USING ERRCODE = 'exclusion_violation',
+                  SCHEMA = TG_TABLE_SCHEMA,
+                  TABLE = TG_TABLE_NAME,
                   CONSTRAINT = 'booking_submit_units_free',
                   DETAIL = format('Broneering %s, periood %s - %s', NEW.booking_id, NEW.rental_start, NEW.rental_end),
                   HINT = 'Vali muu rendiperiood või teine eksemplar.';
@@ -159,6 +167,8 @@ AS $$
 BEGIN
     RAISE EXCEPTION 'Rendiperioodi saab muuta ainult enne esitamist'
         USING ERRCODE = 'check_violation',
+              SCHEMA = TG_TABLE_SCHEMA,
+              TABLE = TG_TABLE_NAME,
               CONSTRAINT = 'booking_period_draft_only',
               DETAIL = format('Broneering %s on seisundis %s', OLD.booking_id, OLD.booking_status_code),
               HINT = 'Tühista broneering ja esita uus.';
@@ -199,6 +209,8 @@ BEGIN
                    FOR SHARE) THEN
         RAISE EXCEPTION 'Broneerida saab ainult aktiivset eksemplari'
             USING ERRCODE = 'check_violation',
+                  SCHEMA = TG_TABLE_SCHEMA,
+                  TABLE = TG_TABLE_NAME,
                   CONSTRAINT = 'booking_line_game_unit_active',
                   DETAIL = format('Eksemplar %s, broneering %s', NEW.game_unit_id, NEW.booking_id),
                   HINT = 'Vali sama mängu teine, aktiivne eksemplar.';
@@ -236,6 +248,8 @@ BEGIN
                    FOR SHARE) THEN
         RAISE EXCEPTION 'Broneeringu rida ei puuduta märkuse eksemplari'
             USING ERRCODE = 'check_violation',
+                  SCHEMA = TG_TABLE_SCHEMA,
+                  TABLE = TG_TABLE_NAME,
                   CONSTRAINT = 'game_unit_note_same_game_unit',
                   DETAIL = format('Broneeringu rida %s, eksemplar %s', NEW.booking_line_id, NEW.game_unit_id),
                   HINT = 'Seo märkus selle broneeringu reaga, millel oli sama eksemplar.';
