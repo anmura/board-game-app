@@ -43,8 +43,8 @@ räsi ise rakendusse ei jõua. Andmeid ei muuda.';
 
 -- ---------------------------------------------------------------------
 -- Mängu seisundi muutmine
--- Seisundi ülemineku lubatavust ja aktiveerimise eeltingimusi kontrollib
--- triger trg_game_status_transition, seetõttu funktsioonid neid ei dubleeri.
+-- Seisundi ülemineku lubatavust ja muid eeltingimusi kontrollivad trigerid
+-- (vt 03_triggers.sql), seetõttu funktsioonid neid ei dubleeri.
 -- ---------------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION f_activate_game(
@@ -66,10 +66,11 @@ END;
 COMMENT ON FUNCTION f_activate_game(game.game_id%TYPE, game.updated_by_app_user_id%TYPE) IS
 'OP2 Andmebaasioperatsiooni leping "Aktiveeri mäng" (Mängude FAS).
 Eeltingimused: mäng on seisundis ootel või mitteaktiivne; mängule on määratud kõigi aktiivsete
-kohustuslike siltide aktiivne valik. Järeltingimus: mäng on seisundis aktiivne, märgitud on muutja ja
-muutmise aeg. Eeltingimusi kontrollib triger trg_game_status_transition: kui need pole täidetud,
-katkestatakse muudatus veaga ja järeltingimust ei saavutata. Tagastab mängu id või NULL, kui mängu
-pole.';
+kohustuslike siltide aktiivne valik; mängul on vähemalt üks pilt ja vähemalt üks aktiivne eksemplar.
+Järeltingimus: mäng on seisundis aktiivne, märgitud on muutja ja muutmise aeg. Eeltingimusi
+kontrollivad trigerid trg_game_status_transition, trg_game_activation_required_tags ja
+trg_game_activation_photo_and_unit: kui need pole täidetud, katkestatakse muudatus veaga ja
+järeltingimust ei saavutata. Tagastab mängu id või NULL, kui mängu pole.';
 
 CREATE OR REPLACE FUNCTION f_deactivate_game(
     p_game_id                game.game_id%TYPE,
@@ -89,10 +90,11 @@ END;
 
 COMMENT ON FUNCTION f_deactivate_game(game.game_id%TYPE, game.updated_by_app_user_id%TYPE) IS
 'OP3 Andmebaasioperatsiooni leping "Muuda mäng mitteaktiivseks" (Mängude FAS).
-Eeltingimus: mäng on seisundis aktiivne. Järeltingimus: mäng on seisundis mitteaktiivne (kataloogis
-ei näidata, uusi broneeringuid ei saa teha), märgitud on muutja ja muutmise aeg. Eeltingimust
-kontrollib triger trg_game_status_transition: muust seisundist katkestatakse muudatus veaga.
-Tagastab mängu id või NULL, kui mängu pole.';
+Eeltingimused: mäng on seisundis aktiivne; mängu eksemplaridel pole esitatud ega kinnitatud
+broneeringuid, mis algavad täna või hiljem. Järeltingimus: mäng on seisundis mitteaktiivne (kataloogis
+ei näidata, uusi broneeringuid ei saa teha), märgitud on muutja ja muutmise aeg. Eeltingimusi
+kontrollivad trigerid trg_game_status_transition ja trg_game_no_future_bookings: kui need pole
+täidetud, katkestatakse muudatus veaga. Tagastab mängu id või NULL, kui mängu pole.';
 
 CREATE OR REPLACE FUNCTION f_end_game(
     p_game_id                game.game_id%TYPE,
@@ -111,10 +113,13 @@ BEGIN ATOMIC
 END;
 
 COMMENT ON FUNCTION f_end_game(game.game_id%TYPE, game.updated_by_app_user_id%TYPE) IS
-'OP4 Andmebaasioperatsiooni leping "Lõpeta mäng" (Mängude FAS).
-Eeltingimus: mäng on seisundis mitteaktiivne. Järeltingimus: mäng on seisundis lõpetatud (lõppseisund),
-märgitud on muutja ja muutmise aeg. Eeltingimust kontrollib triger trg_game_status_transition:
-muust seisundist katkestatakse muudatus veaga. Tagastab mängu id või NULL, kui mängu pole.';
+'OP4 Andmebaasioperatsiooni leping "Kustuta mäng" (Mängude FAS, pehme kustutamine).
+Eeltingimused: mäng on seisundis ootel, aktiivne või mitteaktiivne; mängu eksemplaridel pole esitatud
+ega kinnitatud broneeringuid, mis algavad täna või hiljem. Järeltingimused: mäng on seisundis lõpetatud
+(lõppseisund, mängu andmeid enam muuta ei saa), kõik mängu eksemplarid on lõpetatud, märgitud on muutja
+ja muutmise aeg. Eeltingimusi kontrollivad trigerid trg_game_status_transition ja
+trg_game_no_future_bookings, eksemplarid lõpetab triger trg_game_close_units. Tagastab mängu id või
+NULL, kui mängu pole.';
 
 -- Funktsioone saab käivitada ainult rakenduse roll (vt 08_security.sql).
 REVOKE EXECUTE ON FUNCTION f_is_app_user_authenticated(app_user.email%TYPE, TEXT, role_assignment.role_code%TYPE) FROM PUBLIC;

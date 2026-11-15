@@ -92,8 +92,8 @@ WHERE name = 'Hooaeg';
 
 -- ---------------------------------------------------------------------
 -- 3. Mängud ja pildid
--- Mängud lisatakse ootel seisundis; seisundit muudetakse pärast siltide
--- määramist, sest aktiveerimiseks on vaja kõiki kohustuslikke silte.
+-- Mängud lisatakse ootel seisundis; seisundit muudetakse pärast siltide,
+-- piltide ja eksemplaride lisamist (vt jaotis 4).
 -- ---------------------------------------------------------------------
 
 INSERT INTO game (game_code, name, description, daily_price, release_year, created_by_app_user_id,
@@ -125,6 +125,8 @@ FROM (VALUES ('CATAN', 'https://pildid.lauamang.ee/catan-karp.jpg', 'Karp', 1),
              ('AZUL', 'https://pildid.lauamang.ee/azul.jpg', 'Karp', 1),
              ('AZUL', 'https://pildid.lauamang.ee/azul-plaadid.jpg', 'Plaadid', 2),
              ('ALIAS', 'https://pildid.lauamang.ee/alias.jpg', 'Karp', 1),
+             ('MONOPOLY', 'https://pildid.lauamang.ee/monopol.jpg', 'Karp', 1),
+             ('RISK', 'https://pildid.lauamang.ee/risk.jpg', 'Karp', 1),
              ('TFM', 'https://pildid.lauamang.ee/tfm.jpg', 'Karp',
               1)) AS photo_data (game_code, image_url, caption, sort_order)
          INNER JOIN game ON game.game_code = photo_data.game_code;
@@ -253,20 +255,6 @@ FROM (VALUES ('CATAN', 'Žanr', 'Strateegia'),
          INNER JOIN tag ON tag.name = option_data.tag_name
          INNER JOIN tag_option ON tag_option.tag_id = tag.tag_id AND tag_option.name = option_data.option_name;
 
--- Seisundid seisundidiagrammi järgi (triger kontrollib iga sammu).
-UPDATE game
-SET game_status_code = 'ACTIVE'
-WHERE game_code IN
-      ('CATAN', 'CARC', 'TTR-EU', 'DIXIT', 'CODENAMES', 'PANDEMIC', '7WONDERS', 'AZUL', 'ALIAS', 'MONOPOLY', 'RISK');
-UPDATE game
-SET game_status_code = 'INACTIVE'
-WHERE game_code IN ('MONOPOLY', 'RISK'); -- ajutiselt kataloogist väljas
-UPDATE game
-SET game_status_code = 'CLOSED'
-WHERE game_code = 'RISK';
--- enam ei pakuta
--- TFM jääb ootele (PENDING).
-
 -- ---------------------------------------------------------------------
 -- 4. Eksemplarid ja märked
 -- ---------------------------------------------------------------------
@@ -278,10 +266,30 @@ SELECT game.game_id,
        unit_data.condition_note,
        CURRENT_TIMESTAMP(0) - INTERVAL '65 days', CURRENT_TIMESTAMP (0) - INTERVAL '65 days'
 FROM (VALUES
-    ('CATAN', 'CATAN-001', 'ACTIVE', NULL), ('CATAN', 'CATAN-002', 'ACTIVE', NULL), ('CATAN', 'CATAN-003', 'INACTIVE', 'Puudub üks tee tükk, ootab asendust'), ('CARC', 'CARC-001', 'ACTIVE', NULL), ('TTR-EU', 'TTR-EU-001', 'ACTIVE', NULL), ('TTR-EU', 'TTR-EU-002', 'ACTIVE', NULL), ('DIXIT', 'DIXIT-001', 'ACTIVE', 'Karbi nurk veidi kulunud'), ('CODENAMES', 'CODENAMES-001', 'ACTIVE', NULL), ('PANDEMIC', 'PANDEMIC-001', 'ACTIVE', NULL), ('7WONDERS', '7WONDERS-001', 'ACTIVE', NULL), ('AZUL', 'AZUL-001', 'ACTIVE', NULL), ('AZUL', 'AZUL-002', 'ACTIVE', NULL), ('ALIAS', 'ALIAS-001', 'ACTIVE', NULL), ('MONOPOLY', 'MONOPOLY-001', 'INACTIVE', NULL), ('RISK', 'RISK-001', 'CLOSED', 'Mängulaud rikutud, maha kantud')
+    ('CATAN', 'CATAN-001', 'ACTIVE', NULL), ('CATAN', 'CATAN-002', 'ACTIVE', NULL), ('CATAN', 'CATAN-003', 'INACTIVE', 'Puudub üks tee tükk, ootab asendust'), ('CARC', 'CARC-001', 'ACTIVE', NULL), ('TTR-EU', 'TTR-EU-001', 'ACTIVE', NULL), ('TTR-EU', 'TTR-EU-002', 'ACTIVE', NULL), ('DIXIT', 'DIXIT-001', 'ACTIVE', 'Karbi nurk veidi kulunud'), ('CODENAMES', 'CODENAMES-001', 'ACTIVE', NULL), ('PANDEMIC', 'PANDEMIC-001', 'ACTIVE', NULL), ('7WONDERS', '7WONDERS-001', 'ACTIVE', NULL), ('AZUL', 'AZUL-001', 'ACTIVE', NULL), ('AZUL', 'AZUL-002', 'ACTIVE', NULL), ('ALIAS', 'ALIAS-001', 'ACTIVE', NULL), ('MONOPOLY', 'MONOPOLY-001', 'ACTIVE', NULL), ('RISK', 'RISK-001', 'ACTIVE', 'Mängulaud rikutud, maha kantud')
     ) AS unit_data (game_code, inventory_number, status_code, condition_note)
     INNER JOIN game
 ON game.game_code = unit_data.game_code;
+
+-- Mängude seisundid seisundidiagrammi järgi (trigerid kontrollivad iga sammu).
+-- Aktiveerimiseks on vaja kohustuslikke silte, pilti ja aktiivset eksemplari,
+-- seetõttu muudetakse seisundeid pärast eksemplaride lisamist.
+UPDATE game
+SET game_status_code = 'ACTIVE'
+WHERE game_code IN
+      ('CATAN', 'CARC', 'TTR-EU', 'DIXIT', 'CODENAMES', 'PANDEMIC', '7WONDERS', 'AZUL', 'ALIAS', 'MONOPOLY', 'RISK');
+UPDATE game
+SET game_status_code = 'INACTIVE'
+WHERE game_code IN ('MONOPOLY', 'RISK'); -- ajutiselt kataloogist väljas
+UPDATE game
+SET game_status_code = 'CLOSED'
+WHERE game_code = 'RISK'; -- enam ei pakuta, triger lõpetab ka eksemplari
+-- TFM jääb ootele (PENDING).
+
+-- Mängu jäänud eksemplar on ajutiselt kasutusest väljas.
+UPDATE game_unit
+SET game_unit_status_code = 'INACTIVE'
+WHERE inventory_number = 'MONOPOLY-001';
 
 -- Hooldusmärge, mis ei ole seotud broneeringuga.
 INSERT INTO game_unit_note (game_unit_id, game_unit_note_type_code, description, created_at)

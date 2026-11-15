@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -132,6 +133,55 @@ class DatabaseInitializerTest {
                 FROM game_unit_note
                 LIMIT 1"""))
                 .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23505"));
+    }
+
+    @Test
+    void activatingGameRequiresActiveUnit() {
+        // Terraforming Mars has tags and a photo but no units yet.
+        assertThatThrownBy(() -> jdbcTemplate.queryForObject(
+                "SELECT f_activate_game(game_id, updated_by_app_user_id) FROM game WHERE game_code = 'TFM'", Integer.class))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"))
+                .hasMessageContaining("aktiivne eksemplar");
+    }
+
+    @Test
+    void gameWithFutureBookingCannotBeDeactivatedOrEnded() {
+        // Liis has a confirmed booking for two Catan boxes starting in five days.
+        assertThatThrownBy(() -> jdbcTemplate.queryForObject(
+                "SELECT f_deactivate_game(game_id, updated_by_app_user_id) FROM game WHERE game_code = 'CATAN'", Integer.class))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"))
+                .hasMessageContaining("broneeringuid");
+        assertThatThrownBy(() -> jdbcTemplate.queryForObject(
+                "SELECT f_end_game(game_id, updated_by_app_user_id) FROM game WHERE game_code = 'CATAN'", Integer.class))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"));
+    }
+
+    @Test
+    @Transactional
+    void endingGameClosesUnitsAndFreezesGame() {
+        jdbcTemplate.queryForObject(
+                "SELECT f_end_game(game_id, updated_by_app_user_id) FROM game WHERE game_code = 'MONOPOLY'", Integer.class);
+
+        assertThat(jdbcTemplate.queryForList("""
+                SELECT DISTINCT game_unit.game_unit_status_code
+                FROM game_unit INNER JOIN game USING (game_id)
+                WHERE game.game_code = 'MONOPOLY'""", String.class)).containsExactly("CLOSED");
+        jdbcTemplate.execute("SAVEPOINT before_edit");
+        assertThatThrownBy(() -> jdbcTemplate.update("UPDATE game SET name = 'Uus' WHERE game_code = 'MONOPOLY'"))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"));
+        jdbcTemplate.execute("ROLLBACK TO SAVEPOINT before_edit");
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                UPDATE game_unit SET game_unit_status_code = 'ACTIVE'
+                WHERE inventory_number = 'MONOPOLY-001'"""))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"));
+    }
+
+    @Test
+    void gameIsOnlySoftDeletedAndCodeChangesOnlyWhilePending() {
+        assertThatThrownBy(() -> jdbcTemplate.update("DELETE FROM game WHERE game_code = 'TFM'"))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"));
+        assertThatThrownBy(() -> jdbcTemplate.update("UPDATE game SET game_code = 'CATAN-2' WHERE game_code = 'CATAN'"))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"));
     }
 
     @Test
@@ -291,6 +341,8 @@ class DatabaseInitializerTest {
         JdbcTemplate source = new JdbcTemplate(new DriverManagerDataSource(
                 postgres.getJdbcUrl("postgres", "testandmed"), "postgres", "postgres"));
         source.execute("CREATE TABLE isik_jsonb (isik JSONB)");
+        source.execute("CREATE TABLE riik_jsonb (riik JSONB)");
+        source.update("INSERT INTO riik_jsonb (riik) VALUES ('{\"Alpha-3 code\": \"EST\"}')");
         source.update("""
                 INSERT INTO isik_jsonb (isik) VALUES
                 ('{"riik": "EST", "isikud": [
@@ -314,6 +366,11 @@ class DatabaseInitializerTest {
         loader.load(); // second start: the foreign table exists, nothing is loaded again
 
         assertThat(load.queryForObject("SELECT count(*) FROM app_user", Integer.class)).isEqualTo(usersBefore + 2);
+        // Design Checker wants at least two foreign tables
+        assertThat(load.queryForObject("SELECT count(*) FROM information_schema.foreign_tables", Integer.class))
+                .isEqualTo(2);
+        assertThat(load.queryForObject("SELECT riik ->> 'Alpha-3 code' FROM valine.riik_sisend", String.class))
+                .isEqualTo("EST");
         assertThat(load.queryForObject("SELECT f_is_app_user_authenticated(?, ?, ?)", Boolean.class,
                 "uus@test.ee", "Salasona1", "PLAYER")).isTrue();
         assertThat(load.queryForObject(

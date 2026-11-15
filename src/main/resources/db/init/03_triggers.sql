@@ -23,25 +23,270 @@ BEGIN
         USING ERRCODE = 'check_violation',
               CONSTRAINT = 'game_status_transition',
               DETAIL = format('Mäng %s: %s -> %s', NEW.game_id, OLD.game_status_code, NEW.game_status_code),
-              HINT = 'Lubatud: PENDING -> ACTIVE, ACTIVE -> INACTIVE, INACTIVE -> ACTIVE, INACTIVE -> CLOSED';
+              HINT = 'Lubatud: PENDING -> ACTIVE, ACTIVE -> INACTIVE, INACTIVE -> ACTIVE, PENDING/ACTIVE/INACTIVE -> CLOSED';
 END;
 $$;
 
 COMMENT ON FUNCTION f_trg_game_status_transition() IS
 'Ärireegel: lubatud on ainult mängu seisundidiagrammis kirjeldatud üleminekud: ootel -> aktiivne,
-aktiivne -> mitteaktiivne, mitteaktiivne -> aktiivne, mitteaktiivne -> lõpetatud. Muu ülemineku
-korral katkestab andmemuudatuse.';
+aktiivne -> mitteaktiivne, mitteaktiivne -> aktiivne ning ootel, aktiivne või mitteaktiivne ->
+lõpetatud (mängu pehme kustutamine). Muu ülemineku korral katkestab andmemuudatuse.';
 
 CREATE TRIGGER trg_game_status_transition
     BEFORE UPDATE OF game_status_code ON game
     FOR EACH ROW
     WHEN (OLD.game_status_code IS DISTINCT FROM NEW.game_status_code
           AND (OLD.game_status_code, NEW.game_status_code) NOT IN (
-              ('PENDING', 'ACTIVE'), ('ACTIVE', 'INACTIVE'), ('INACTIVE', 'ACTIVE'), ('INACTIVE', 'CLOSED')))
+              ('PENDING', 'ACTIVE'), ('ACTIVE', 'INACTIVE'), ('INACTIVE', 'ACTIVE'),
+              ('PENDING', 'CLOSED'), ('ACTIVE', 'CLOSED'), ('INACTIVE', 'CLOSED')))
     EXECUTE FUNCTION f_trg_game_status_transition();
 
 COMMENT ON TRIGGER trg_game_status_transition ON game IS
 'Takistab mängu seisundi muutmist, kui üleminek pole seisundidiagrammis lubatud.';
+
+CREATE OR REPLACE FUNCTION f_trg_game_activation_photo_and_unit()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    -- Lukustame mängu pildid ja eksemplarid, et neid ei eemaldataks kontrolli ajal.
+    PERFORM 1 FROM game_photo WHERE game_id = NEW.game_id FOR SHARE;
+    PERFORM 1 FROM game_unit WHERE game_id = NEW.game_id FOR SHARE;
+
+    IF NOT EXISTS (SELECT 1 FROM game_photo WHERE game_id = NEW.game_id) THEN
+        RAISE EXCEPTION 'Mängul puudub pilt'
+            USING ERRCODE = 'check_violation',
+                  CONSTRAINT = 'game_activation_photo',
+                  DETAIL = format('Mäng %s', NEW.game_id),
+                  HINT = 'Lisa mängule enne aktiveerimist vähemalt üks pilt.';
+    END IF;
+    IF NOT EXISTS (SELECT 1
+                   FROM game_unit
+                   WHERE game_id = NEW.game_id
+                     AND game_unit_status_code = 'ACTIVE') THEN
+        RAISE EXCEPTION 'Mängul puudub aktiivne eksemplar'
+            USING ERRCODE = 'check_violation',
+                  CONSTRAINT = 'game_activation_active_unit',
+                  DETAIL = format('Mäng %s', NEW.game_id),
+                  HINT = 'Lisa mängule enne aktiveerimist vähemalt üks aktiivne eksemplar.';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+COMMENT ON FUNCTION f_trg_game_activation_photo_and_unit() IS
+'Ärireegel: aktiivseks saab muuta ainult mängu, millel on vähemalt üks pilt ja vähemalt üks aktiivne
+eksemplar, sest kataloogis näidatakse mängu pildiga ja broneeritakse eksemplare. Muul juhul katkestab
+andmemuudatuse.';
+
+CREATE TRIGGER trg_game_activation_photo_and_unit
+    BEFORE UPDATE OF game_status_code ON game
+    FOR EACH ROW
+    WHEN (NEW.game_status_code = 'ACTIVE'
+          AND OLD.game_status_code IS DISTINCT FROM NEW.game_status_code)
+    EXECUTE FUNCTION f_trg_game_activation_photo_and_unit();
+
+COMMENT ON TRIGGER trg_game_activation_photo_and_unit ON game IS
+'Kontrollib mängu aktiveerimisel pildi ja aktiivse eksemplari olemasolu. Käivitub ainult aktiveerimisel.';
+
+CREATE OR REPLACE FUNCTION f_trg_game_no_future_bookings()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_booking_ids TEXT;
+BEGIN
+    -- Lukustame mängu eksemplarid, et samaaegne tehing ei saaks neid kontrolli ajal broneerida
+    -- (broneeringu esitamine lukustab samuti eksemplari read).
+    PERFORM 1 FROM game_unit WHERE game_id = NEW.game_id FOR UPDATE;
+
+    SELECT string_agg(DISTINCT booking.booking_id::TEXT, ', ')
+    INTO v_booking_ids
+    FROM game_unit
+    INNER JOIN booking_line ON booking_line.game_unit_id = game_unit.game_unit_id
+    INNER JOIN booking ON booking.booking_id = booking_line.booking_id
+    WHERE game_unit.game_id = NEW.game_id
+      AND booking.booking_status_code IN ('SUBMITTED', 'CONFIRMED')
+      AND booking.rental_start >= CURRENT_DATE;
+
+    IF v_booking_ids IS NOT NULL THEN
+        RAISE EXCEPTION 'Mängu eksemplaridel on tulevikus algavaid broneeringuid'
+            USING ERRCODE = 'check_violation',
+                  CONSTRAINT = 'game_no_future_bookings',
+                  DETAIL = format('Mäng %s, broneeringud %s', NEW.game_id, v_booking_ids),
+                  HINT = 'Tühista enne tulevikus algavad esitatud ja kinnitatud broneeringud.';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+COMMENT ON FUNCTION f_trg_game_no_future_bookings() IS
+'Ärireegel: mängu ei saa muuta mitteaktiivseks ega lõpetada (pehmelt kustutada), kui mängu
+eksemplaridel on esitatud või kinnitatud broneeringuid, mille rendiperiood algab täna või hiljem.
+Haldur peab need broneeringud enne tühistama. Muul juhul katkestab andmemuudatuse.';
+
+CREATE TRIGGER trg_game_no_future_bookings
+    BEFORE UPDATE OF game_status_code ON game
+    FOR EACH ROW
+    WHEN (NEW.game_status_code IN ('INACTIVE', 'CLOSED')
+          AND OLD.game_status_code IS DISTINCT FROM NEW.game_status_code)
+    EXECUTE FUNCTION f_trg_game_no_future_bookings();
+
+COMMENT ON TRIGGER trg_game_no_future_bookings ON game IS
+'Kontrollib mängu mitteaktiivseks muutmisel ja lõpetamisel, et eksemplaridel pole tulevikus algavaid
+broneeringuid. Käivitub ainult nende üleminekute korral.';
+
+CREATE OR REPLACE FUNCTION f_trg_game_close_units()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    UPDATE game_unit
+    SET game_unit_status_code = 'CLOSED',
+        updated_at = CURRENT_TIMESTAMP(0)
+    WHERE game_id = NEW.game_id
+      AND game_unit_status_code <> 'CLOSED';
+    RETURN NULL;
+END;
+$$;
+
+COMMENT ON FUNCTION f_trg_game_close_units() IS
+'Ärireegel: mängu lõpetamisel (pehmel kustutamisel) lõpetatakse ka kõik mängu eksemplarid.';
+
+CREATE TRIGGER trg_game_close_units
+    AFTER UPDATE OF game_status_code ON game
+    FOR EACH ROW
+    WHEN (NEW.game_status_code = 'CLOSED'
+          AND OLD.game_status_code IS DISTINCT FROM NEW.game_status_code)
+    EXECUTE FUNCTION f_trg_game_close_units();
+
+COMMENT ON TRIGGER trg_game_close_units ON game IS
+'Lõpetab mängu lõpetamisel selle eksemplarid. Käivitub ainult lõpetamisel.';
+
+CREATE OR REPLACE FUNCTION f_trg_game_closed_immutable()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    RAISE EXCEPTION 'Lõpetatud mängu andmeid ei saa muuta'
+        USING ERRCODE = 'check_violation',
+              CONSTRAINT = 'game_closed_immutable',
+              DETAIL = format('Mäng %s', OLD.game_id),
+              HINT = 'Lõpetatud seisund on lõppseisund.';
+END;
+$$;
+
+COMMENT ON FUNCTION f_trg_game_closed_immutable() IS
+'Ärireegel: lõpetatud mäng on lõppseisundis, selle andmeid ei saa muuta.';
+
+CREATE TRIGGER trg_game_closed_immutable
+    BEFORE UPDATE ON game
+    FOR EACH ROW
+    WHEN (OLD.game_status_code = 'CLOSED')
+    EXECUTE FUNCTION f_trg_game_closed_immutable();
+
+COMMENT ON TRIGGER trg_game_closed_immutable ON game IS
+'Takistab lõpetatud mängu muutmist. Käivitub ainult lõpetatud mängu korral.';
+
+CREATE OR REPLACE FUNCTION f_trg_game_part_of_closed_game()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_game_id game.game_id%TYPE;
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        v_game_id := OLD.game_id;
+    ELSE
+        v_game_id := NEW.game_id;
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM game WHERE game_id = v_game_id AND game_status_code = 'CLOSED')
+       OR (TG_OP = 'UPDATE'
+           AND EXISTS (SELECT 1 FROM game WHERE game_id = OLD.game_id AND game_status_code = 'CLOSED')) THEN
+        RAISE EXCEPTION 'Lõpetatud mängu andmeid ei saa muuta'
+            USING ERRCODE = 'check_violation',
+                  CONSTRAINT = 'game_closed_immutable',
+                  DETAIL = format('Mäng %s (%s tabelis %s)', v_game_id, TG_OP, TG_TABLE_NAME),
+                  HINT = 'Lõpetatud seisund on lõppseisund.';
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+COMMENT ON FUNCTION f_trg_game_part_of_closed_game() IS
+'Ärireegel: lõpetatud mängu pilte ja sildi valikuid ei saa lisada ega muuta (pilte ka mitte
+eemaldada). Sildi valikute eemaldamine on lubatud, sest mitteaktiivse sildi kustutamisel kustuvad ka
+mängudele määratud valikud.';
+
+CREATE TRIGGER trg_game_photo_closed_game
+    BEFORE INSERT OR UPDATE OR DELETE ON game_photo
+    FOR EACH ROW
+    EXECUTE FUNCTION f_trg_game_part_of_closed_game();
+
+COMMENT ON TRIGGER trg_game_photo_closed_game ON game_photo IS
+'Takistab lõpetatud mängu piltide muutmist.';
+
+CREATE TRIGGER trg_game_characteristic_closed_game
+    BEFORE INSERT OR UPDATE ON game_characteristic
+    FOR EACH ROW
+    EXECUTE FUNCTION f_trg_game_part_of_closed_game();
+
+COMMENT ON TRIGGER trg_game_characteristic_closed_game ON game_characteristic IS
+'Takistab lõpetatud mängule sildi valikute lisamist ja muutmist.';
+
+CREATE TRIGGER trg_game_unit_closed_game
+    BEFORE INSERT OR UPDATE OF game_id, game_unit_status_code ON game_unit
+    FOR EACH ROW
+    WHEN (NEW.game_unit_status_code <> 'CLOSED')
+    EXECUTE FUNCTION f_trg_game_part_of_closed_game();
+
+COMMENT ON TRIGGER trg_game_unit_closed_game ON game_unit IS
+'Takistab lõpetatud mängule eksemplari lisamist ja selle eksemplari taasavamist. Lõpetatud
+eksemplari salvestamine on lubatud (mängu lõpetamisel lõpetatakse eksemplarid).';
+
+CREATE OR REPLACE FUNCTION f_trg_game_code_pending_only()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    RAISE EXCEPTION 'Mängu koodi saab muuta ainult ootel mängul'
+        USING ERRCODE = 'check_violation',
+              CONSTRAINT = 'game_code_pending_only',
+              DETAIL = format('Mäng %s on seisundis %s: %s -> %s', OLD.game_id, OLD.game_status_code,
+                              OLD.game_code, NEW.game_code),
+              HINT = 'Kataloogis olnud mängu kood jääb samaks.';
+END;
+$$;
+
+COMMENT ON FUNCTION f_trg_game_code_pending_only() IS
+'Ärireegel: mängu koodi saab muuta ainult siis, kui mäng on ootel (pole veel kataloogis olnud).';
+
+CREATE TRIGGER trg_game_code_pending_only
+    BEFORE UPDATE OF game_code ON game
+    FOR EACH ROW
+    WHEN (OLD.game_code IS DISTINCT FROM NEW.game_code
+          AND OLD.game_status_code <> 'PENDING')
+    EXECUTE FUNCTION f_trg_game_code_pending_only();
+
+COMMENT ON TRIGGER trg_game_code_pending_only ON game IS
+'Takistab mängu koodi muutmist, kui mäng pole ootel. Käivitub ainult koodi tegelikul muutumisel.';
 
 CREATE OR REPLACE FUNCTION f_trg_game_activation_required_tags()
 RETURNS trigger
@@ -90,33 +335,32 @@ CREATE TRIGGER trg_game_activation_required_tags
 COMMENT ON TRIGGER trg_game_activation_required_tags ON game IS
 'Kontrollib mängu aktiveerimisel kohustuslike siltide olemasolu. Käivitub ainult aktiveerimisel.';
 
-CREATE OR REPLACE FUNCTION f_trg_game_delete_pending_only()
+CREATE OR REPLACE FUNCTION f_trg_game_soft_delete_only()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    RAISE EXCEPTION 'Kustutada saab ainult ootel mängu'
+    RAISE EXCEPTION 'Mängu ei saa kustutada'
         USING ERRCODE = 'check_violation',
-              CONSTRAINT = 'game_delete_pending_only',
+              CONSTRAINT = 'game_soft_delete_only',
               DETAIL = format('Mäng %s on seisundis %s', OLD.game_id, OLD.game_status_code),
-              HINT = 'Kataloogis olnud mäng muudetakse mitteaktiivseks ja lõpetatakse.';
+              HINT = 'Mäng kustutatakse pehmelt: muuda see lõpetatuks (f_end_game).';
 END;
 $$;
 
-COMMENT ON FUNCTION f_trg_game_delete_pending_only() IS
-'Ärireegel: kustutada saab ainult ootel (PENDING) seisundis mängu. Kataloogis olnud mäng
-lõpetatakse, mitte ei kustutata.';
+COMMENT ON FUNCTION f_trg_game_soft_delete_only() IS
+'Ärireegel: mängu kustutatakse ainult pehmelt, muutes selle lõpetatuks. Mängu rida koos piltide,
+siltide valikute ja eksemplaridega jääb alles.';
 
-CREATE TRIGGER trg_game_delete_pending_only
+CREATE TRIGGER trg_game_soft_delete_only
     BEFORE DELETE ON game
     FOR EACH ROW
-    WHEN (OLD.game_status_code <> 'PENDING')
-    EXECUTE FUNCTION f_trg_game_delete_pending_only();
+    EXECUTE FUNCTION f_trg_game_soft_delete_only();
 
-COMMENT ON TRIGGER trg_game_delete_pending_only ON game IS
-'Takistab mängu kustutamist, kui mäng pole ootel seisundis. Käivitub ainult siis.';
+COMMENT ON TRIGGER trg_game_soft_delete_only ON game IS
+'Takistab mängu kustutamist (lubatud on ainult pehme kustutamine).';
 
 -- ---------------------------------------------------------------------
 -- 2. Eksemplari ei tohi broneerida kattuvateks perioodideks

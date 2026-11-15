@@ -14,7 +14,7 @@
 --
 -- Projektis on isik ja kasutajakonto üks tabel (app_user), kasutajakonto
 -- rolli vaste on role_assignment. Riikide tabelit (Riik) projektis ei ole,
--- seega luuakse ainult isikute välistabel. Lähteandmete struktuur:
+-- seega riikide välistabelist andmeid ei kopeerita. Isikute lähteandmete struktuur:
 --   {"riik": "EST", "isikud": [{"isikukood", "eesnimi", "perekonnanimi",
 --     "email", "synni_aeg", "seisund", "aadress", "parool"}, ...]}
 -- Isikukoodi, sünniaega ja aadressi app_user ei hoia.
@@ -43,6 +43,14 @@ CREATE FOREIGN TABLE valine.isik_sisend (
     isik JSONB
 ) SERVER minu_testandmete_server_apex
   OPTIONS (schema_name 'public', table_name 'isik_jsonb', updatable 'false');
+
+-- Riikide andmed (ISO 3166-1). Projektis riikide tabelit pole, seega andmeid ei kopeerita;
+-- välistabel võimaldab neid vajadusel lugeda, nt
+-- SELECT riik ->> 'Alpha-3 code', riik ->> 'English short name lower case' FROM valine.riik_sisend;
+CREATE FOREIGN TABLE valine.riik_sisend (
+    riik JSONB
+) SERVER minu_testandmete_server_apex
+  OPTIONS (schema_name 'public', table_name 'riik_jsonb', updatable 'false');
 
 -- Isikud: ainult elus isikud (seisund = 1), kõik kontod on aktiivsed.
 INSERT INTO app_user (app_user_status_code, email, given_name, family_name, password_hash)
@@ -85,6 +93,7 @@ COMMIT;
 -- ---------------------------------------------------------------------
 -- Kustutamise laused (dokumendi jaoks; lõppversioonis EI käivitata)
 -- ---------------------------------------------------------------------
+-- DROP FOREIGN TABLE IF EXISTS valine.riik_sisend CASCADE;
 -- DROP FOREIGN TABLE IF EXISTS valine.isik_sisend CASCADE;
 -- DROP USER MAPPING IF EXISTS FOR CURRENT_USER SERVER minu_testandmete_server_apex;
 -- DROP SERVER IF EXISTS minu_testandmete_server_apex CASCADE;
