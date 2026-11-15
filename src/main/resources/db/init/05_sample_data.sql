@@ -281,9 +281,10 @@ WHERE game_code IN
 UPDATE game
 SET game_status_code = 'INACTIVE'
 WHERE game_code IN ('MONOPOLY', 'RISK'); -- ajutiselt kataloogist väljas
-UPDATE game
-SET game_status_code = 'CLOSED'
-WHERE game_code = 'RISK'; -- enam ei pakuta, triger lõpetab ka eksemplari
+-- Enam ei pakuta: lõpetamine (pehme kustutamine) lõpetab ka mängu eksemplari.
+SELECT f_end_game(game_id, updated_by_app_user_id)
+FROM game
+WHERE game_code = 'RISK';
 -- TFM jääb ootele (PENDING).
 
 -- Mängu jäänud eksemplar on ajutiselt kasutusest väljas.

@@ -170,35 +170,6 @@ COMMENT ON TRIGGER trg_game_no_future_bookings ON game IS
 'Kontrollib mängu mitteaktiivseks muutmisel ja lõpetamisel, et eksemplaridel pole tulevikus algavaid
 broneeringuid. Käivitub ainult nende üleminekute korral.';
 
-CREATE OR REPLACE FUNCTION f_trg_game_close_units()
-RETURNS trigger
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $$
-BEGIN
-    UPDATE game_unit
-    SET game_unit_status_code = 'CLOSED',
-        updated_at = CURRENT_TIMESTAMP(0)
-    WHERE game_id = NEW.game_id
-      AND game_unit_status_code <> 'CLOSED';
-    RETURN NULL;
-END;
-$$;
-
-COMMENT ON FUNCTION f_trg_game_close_units() IS
-'Ärireegel: mängu lõpetamisel (pehmel kustutamisel) lõpetatakse ka kõik mängu eksemplarid.';
-
-CREATE TRIGGER trg_game_close_units
-    AFTER UPDATE OF game_status_code ON game
-    FOR EACH ROW
-    WHEN (NEW.game_status_code = 'CLOSED'
-          AND OLD.game_status_code IS DISTINCT FROM NEW.game_status_code)
-    EXECUTE FUNCTION f_trg_game_close_units();
-
-COMMENT ON TRIGGER trg_game_close_units ON game IS
-'Lõpetab mängu lõpetamisel selle eksemplarid. Käivitub ainult lõpetamisel.';
-
 CREATE OR REPLACE FUNCTION f_trg_game_closed_immutable()
 RETURNS trigger
 LANGUAGE plpgsql

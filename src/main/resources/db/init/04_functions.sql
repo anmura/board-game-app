@@ -26,20 +26,27 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = public, pg_temp
-RETURN EXISTS (
-    SELECT 1
-    FROM app_user
-    INNER JOIN role_assignment ON role_assignment.app_user_id = app_user.app_user_id
-    WHERE lower(app_user.email) = lower(p_email)
-      AND app_user.app_user_status_code = 'ACTIVE'
-      AND app_user.password_hash = extensions.crypt(p_password, app_user.password_hash)
-      AND role_assignment.role_code = p_role_code);
+-- Räsi arvutatakse alati täpselt üks kord: kui sobivat kasutajat pole, siis näidisräsiga
+-- (kulutegur 12 nagu kasutajatel). Nii ei saa vastuse aja järgi teada, kas e-post on olemas.
+RETURN coalesce((
+    SELECT extensions.crypt(p_password,
+                            coalesce(app_user.password_hash,
+                                     '$2a$12$gz1SOoLHZSbZ67E0SgGqUuVG2TpO1sJQcpUTrWhmN5n3/wS10LCR6'))
+           = app_user.password_hash
+    FROM (VALUES (1)) AS one_row (n)
+    LEFT JOIN (app_user
+               INNER JOIN role_assignment
+                   ON role_assignment.app_user_id = app_user.app_user_id
+                  AND role_assignment.role_code = p_role_code)
+        ON lower(app_user.email) = lower(p_email)
+       AND app_user.app_user_status_code = 'ACTIVE'), FALSE);
 
 COMMENT ON FUNCTION f_is_app_user_authenticated(app_user.email%TYPE, TEXT, role_assignment.role_code%TYPE) IS
 'OP1 Andmebaasioperatsiooni leping "Tuvasta kasutaja" töökohta sisenemisel. Tagastab TRUE, kui leidub
 aktiivne kasutaja, kelle e-post (tõstutundetult) ja parool sobivad ning kellel on töökoha roll
 (nt ADMIN halduri töökohas); muul juhul FALSE. Parooli võrreldakse bcrypt-räsiga (pgcrypto crypt),
-räsi ise rakendusse ei jõua. Andmeid ei muuda.';
+räsi ise rakendusse ei jõua. Ajastusrünnaku vastu arvutatakse räsi ka siis, kui kasutajat pole
+(näidisräsiga), nii et vastuse aeg ei sõltu e-posti olemasolust. Andmeid ei muuda.';
 
 -- ---------------------------------------------------------------------
 -- Mängu seisundi muutmine
@@ -104,6 +111,14 @@ LANGUAGE sql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 BEGIN ATOMIC
+    -- Mängu eksemplarid lõpetatakse koos mänguga. Kui mängu lõpetamise eeltingimus pole täidetud,
+    -- katkestab triger kogu operatsiooni ja ka eksemplaride muudatus tühistatakse.
+    UPDATE game_unit
+    SET game_unit_status_code = 'CLOSED',
+        updated_at = CURRENT_TIMESTAMP(0)
+    WHERE game_id = p_game_id
+      AND game_unit_status_code <> 'CLOSED';
+
     UPDATE game
     SET game_status_code = 'CLOSED',
         updated_at = CURRENT_TIMESTAMP(0),
@@ -118,8 +133,8 @@ Eeltingimused: mäng on seisundis ootel, aktiivne või mitteaktiivne; mängu eks
 ega kinnitatud broneeringuid, mis algavad täna või hiljem. Järeltingimused: mäng on seisundis lõpetatud
 (lõppseisund, mängu andmeid enam muuta ei saa), kõik mängu eksemplarid on lõpetatud, märgitud on muutja
 ja muutmise aeg. Eeltingimusi kontrollivad trigerid trg_game_status_transition ja
-trg_game_no_future_bookings, eksemplarid lõpetab triger trg_game_close_units. Tagastab mängu id või
-NULL, kui mängu pole.';
+trg_game_no_future_bookings; eksemplarid lõpetab funktsioon ise samas operatsioonis. Tagastab mängu
+id või NULL, kui mängu pole.';
 
 -- Funktsioone saab käivitada ainult rakenduse roll (vt 08_security.sql).
 REVOKE EXECUTE ON FUNCTION f_is_app_user_authenticated(app_user.email%TYPE, TEXT, role_assignment.role_code%TYPE) FROM PUBLIC;
