@@ -156,4 +156,114 @@ COMMENT ON VIEW game_missing_required_tag IS
 'Mängud, millel puudub mõne aktiivse kohustusliku sildi aktiivne valik (T18). Ootel mängu ei saa
 sellisena aktiveerida; aktiivne mäng vajab täiendamist (nt pärast uue kohustusliku sildi lisamist).';
 
+-- ---------------------------------------------------------------------
+-- Halduri mängude haldus (Mängude FAS: registreeri, muuda, vaata kõiki)
+-- ---------------------------------------------------------------------
+
+CREATE OR REPLACE VIEW admin_user WITH (security_barrier) AS
+SELECT app_user.app_user_id,
+       app_user.email,
+       concat_ws(' ', app_user.given_name, app_user.family_name) AS display_name
+FROM app_user
+INNER JOIN role_assignment ON role_assignment.app_user_id = app_user.app_user_id
+WHERE role_assignment.role_code = 'ADMIN'
+  AND app_user.app_user_status_code = 'ACTIVE';
+
+COMMENT ON VIEW admin_user IS
+'Aktiivsed haldurid. Rakendus leiab siit pärast tuvastamist halduri id ja nime; parooliräsi ei näidata.';
+
+CREATE OR REPLACE VIEW admin_game WITH (security_barrier) AS
+SELECT game.game_id,
+       game.game_code,
+       game.game_name,
+       game.game_description,
+       game.daily_price,
+       game.release_year,
+       game.game_status_code,
+       game_status.game_status_name,
+       game.created_at,
+       game.updated_at,
+       concat_ws(' ', creator.given_name, creator.family_name) AS created_by_name,
+       concat_ws(' ', updater.given_name, updater.family_name) AS updated_by_name,
+       (SELECT game_photo.image_url
+        FROM game_photo
+        WHERE game_photo.game_id = game.game_id
+        ORDER BY game_photo.sort_order
+        FETCH FIRST 1 ROW ONLY) AS cover_image_url,
+       (SELECT count(*) FROM game_photo WHERE game_photo.game_id = game.game_id) AS photo_count,
+       (SELECT count(*) FROM game_unit WHERE game_unit.game_id = game.game_id) AS unit_count,
+       (SELECT count(*)
+        FROM game_unit
+        WHERE game_unit.game_id = game.game_id
+          AND game_unit.game_unit_status_code = 'ACTIVE') AS active_unit_count,
+       (SELECT count(*)
+        FROM tag
+        WHERE tag.is_required
+          AND tag.is_active
+          AND NOT EXISTS (SELECT 1
+                          FROM game_characteristic
+                          INNER JOIN tag_option ON tag_option.tag_option_id = game_characteristic.tag_option_id
+                          WHERE game_characteristic.game_id = game.game_id
+                            AND tag_option.tag_id = tag.tag_id
+                            AND tag_option.is_active)) AS missing_required_tag_count
+FROM game
+INNER JOIN game_status ON game_status.game_status_code = game.game_status_code
+INNER JOIN app_user AS creator ON creator.app_user_id = game.created_by_app_user_id
+INNER JOIN app_user AS updater ON updater.app_user_id = game.updated_by_app_user_id;
+
+COMMENT ON VIEW admin_game IS
+'Kõik mängud kõigis seisundites halduri mängude nimekirja, mängu vaate ja muutmisvormi jaoks:
+põhiandmed, kes ja millal registreeris ning muutis, kaanepilt, piltide ja eksemplaride arv ning
+puuduvate kohustuslike siltide arv (aktiveerimise eeltingimused).';
+
+CREATE OR REPLACE VIEW admin_game_photo WITH (security_barrier) AS
+SELECT game_photo.game_photo_id,
+       game_photo.game_id,
+       game.game_code,
+       game_photo.image_url,
+       game_photo.caption,
+       game_photo.sort_order
+FROM game_photo
+-- Ühend teeb vaate muutmatuks: pilte muudetakse ainult funktsioonidega.
+INNER JOIN game ON game.game_id = game_photo.game_id;
+
+COMMENT ON VIEW admin_game_photo IS
+'Mängu pildid järjekorras halduri mängu vaate ja muutmisvormi jaoks; esimene on kaanepilt.';
+
+CREATE OR REPLACE VIEW admin_tag_option WITH (security_barrier) AS
+SELECT tag.tag_id,
+       tag.tag_type_code,
+       tag.tag_name,
+       tag.sort_order AS tag_sort_order,
+       tag.is_required,
+       tag.is_multiple_choice,
+       tag_option.tag_option_id,
+       tag_option.tag_option_name,
+       tag_option.sort_order AS option_sort_order
+FROM tag
+INNER JOIN tag_option ON tag_option.tag_id = tag.tag_id
+WHERE tag.is_active
+  AND tag_option.is_active;
+
+COMMENT ON VIEW admin_tag_option IS
+'Aktiivsed sildid ja valikud, mida haldur saab mängu muutmisvormis mängule määrata; märgitud on
+kohustuslikud sildid ja see, kas sildil võib olla mitu valikut.';
+
+CREATE OR REPLACE VIEW admin_game_characteristic WITH (security_barrier) AS
+SELECT game_characteristic.game_id,
+       tag.tag_id,
+       tag.tag_name,
+       tag.sort_order AS tag_sort_order,
+       tag.is_active AS is_tag_active,
+       tag_option.tag_option_id,
+       tag_option.tag_option_name,
+       tag_option.sort_order AS option_sort_order,
+       tag_option.is_active AS is_option_active
+FROM game_characteristic
+INNER JOIN tag_option ON tag_option.tag_option_id = game_characteristic.tag_option_id
+INNER JOIN tag ON tag.tag_id = tag_option.tag_id;
+
+COMMENT ON VIEW admin_game_characteristic IS
+'Mängule määratud sildi valikud (ka mitteaktiivsed) halduri mängu vaate ja muutmisvormi jaoks.';
+
 COMMIT;

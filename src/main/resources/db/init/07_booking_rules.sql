@@ -7,6 +7,9 @@
 -- rendiperioodi muutmine ja broneeringu esitamine (f_submit_booking).
 -- =====================================================================
 
+/* VÄLJA KOMMENTEERITUD: ei ole seotud Mängude FAS-iga (broneeringud, haldurid, sildid).
+   Taasta, kui vastav funktsionaalne allsüsteem realiseeritakse.
+
 BEGIN;
 
 -- ---------------------------------------------------------------------
@@ -362,3 +365,4 @@ trg_booking_submit_units_free muudatuse veaga exclusion_violation. Tagastab bron
 REVOKE EXECUTE ON FUNCTION f_submit_booking(booking.booking_id%TYPE, booking.app_user_id%TYPE) FROM PUBLIC;
 
 COMMIT;
+*/

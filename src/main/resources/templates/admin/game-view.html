@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(${game.gameName})}"></head>
+<body>
+<header th:replace="~{fragments :: adminHeader('games')}"></header>
+
+<main class="main">
+    <nav class="crumbs" th:attr="aria-label=#{crumbs.label}">
+        <a th:href="@{/admin/games}" th:text="#{games.title}">Games</a> <span aria-hidden="true">/</span>
+        <span class="cur" aria-current="page" th:text="${game.gameName}">Catan</span>
+    </nav>
+
+    <th:block th:replace="~{fragments :: flash}"></th:block>
+
+    <div class="head">
+        <div style="display: flex; gap: 20px; align-items: center">
+            <img onerror="this.hidden=true" th:if="${game.coverImageUrl}" class="cover" th:src="${game.coverImageUrl}" alt="">
+            <span th:unless="${game.coverImageUrl}" class="cover" aria-hidden="true"></span>
+            <div class="stack">
+                <span class="k" th:text="${game.gameCode}">CATAN</span>
+                <h1 th:text="${game.gameName}">Catan</h1>
+                <ol th:replace="~{fragments :: steps(${game.gameStatusCode})}"></ol>
+            </div>
+        </div>
+        <div class="actions">
+            <a th:unless="${game.closed()}" th:href="@{/admin/games/{id}/edit(id=${game.gameId})}" class="btn b-coral"
+               th:text="#{action.edit}">Edit</a>
+            <span th:if="${game.closed()}" class="muted" th:text="#{view.closedNote}">A closed game cannot be changed</span>
+        </div>
+    </div>
+
+    <div th:if="${!game.closed() and (game.missingRequiredTagCount > 0 or game.photoCount == 0 or game.activeUnitCount == 0)}"
+         class="note warn" role="note">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFD58A" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3l10 18H2z"></path><path d="M12 10v5M12 18v.5"></path></svg>
+        <span>
+            <span th:text="${game.gameStatusCode == 'ACTIVE'} ? #{view.needsWork} : #{view.toActivate}">To activate:</span>
+            <ul>
+                <li th:each="t : ${tagGroups}" th:if="${t.missing()}" th:text="#{view.missingTag(${t.name()})}">Choose Genre</li>
+                <li th:if="${game.photoCount == 0}" th:text="#{view.missingPhoto}">Add a photo</li>
+                <li th:if="${game.activeUnitCount == 0}" th:text="#{view.missingUnit}">Add an active unit</li>
+            </ul>
+        </span>
+    </div>
+
+    <div class="stats">
+        <div class="stat"><span class="k" th:text="#{game.pricePerDay}">Price per day</span>
+            <strong th:text="${#numbers.formatDecimal(game.dailyPrice, 1, 'DEFAULT', 2, 'DEFAULT')} + ' €'">3 €</strong></div>
+        <div class="stat"><span class="k" th:text="#{game.releaseYear}">Release year</span>
+            <strong th:text="${game.releaseYear} ?: '—'">1995</strong></div>
+        <div class="stat"><span class="k" th:text="#{game.units}">Units</span>
+            <strong><span th:text="${game.activeUnitCount}">3</span>
+                <span class="of" th:text="#{view.unitsActiveOf(${game.unitCount})}">of 5 active</span></strong></div>
+        <div class="stat"><span class="k" th:text="#{form.photos}">Photos</span>
+            <strong th:text="${game.photoCount}">3</strong></div>
+    </div>
+
+    <div class="cols">
+        <div class="wide">
+            <section class="card" aria-labelledby="desc-h">
+                <h2 id="desc-h" th:text="#{game.description}">Catalog description</h2>
+                <p th:if="${game.gameDescription}" style="font-size: 16px; line-height: 1.6; color: #DDE3F5; white-space: pre-line"
+                   th:text="${game.gameDescription}">Description</p>
+                <p th:unless="${game.gameDescription}" class="muted" th:text="#{view.noDescription}">No description</p>
+            </section>
+
+            <section class="card" aria-labelledby="ph-h">
+                <div class="head" style="align-items: center"><h2 id="ph-h" th:text="#{form.photos}">Photos</h2>
+                    <span class="muted" style="font-size: 14px" th:text="#{view.photoCount(${game.photoCount})}">3 photos</span></div>
+                <div class="photos" th:unless="${#lists.isEmpty(photos)}">
+                    <figure class="photo" th:each="p, it : ${photos}">
+                        <div class="pic"><img onerror="this.hidden=true" th:src="${p.imageUrl}" th:alt="${p.caption} ?: ''" loading="lazy">
+                            <span class="chip" th:text="${it.first} ? (${it.count} + ' · ' + #{form.cover}) : ${it.count}">1</span></div>
+                        <figcaption th:text="${p.caption} ?: '—'">Box</figcaption>
+                    </figure>
+                </div>
+                <p th:if="${#lists.isEmpty(photos)}" class="muted" th:text="#{form.noPhotos}">No photos yet.</p>
+            </section>
+
+            <section class="card" aria-labelledby="tg-h">
+                <div class="head" style="align-items: center"><h2 id="tg-h" th:text="#{form.tags}">Tags</h2>
+                    <span th:if="${game.missingRequiredTagCount == 0}" class="ok-text" style="font-size: 14px"
+                          th:text="#{view.tagsComplete}">All required tags are set</span></div>
+                <dl class="dl">
+                    <th:block th:each="t : ${tagGroups}">
+                        <dt class="k" th:text="${t.name()}">Genre</dt>
+                        <dd>
+                            <span th:each="o : ${t.selectedOptions()}" class="chip" th:text="${o.name()}">Strategy</span>
+                            <span th:if="${#lists.isEmpty(t.selectedOptions())}"
+                                  th:class="${t.required()} ? 'warn-text' : 'muted'"
+                                  th:text="${t.required()} ? #{view.notSet} : '—'">—</span>
+                        </dd>
+                    </th:block>
+                </dl>
+                <p th:unless="${#lists.isEmpty(inactiveOptions)}" class="small">
+                    <span th:text="#{view.inactiveOptions}">Inactive options:</span>
+                    <span th:each="c, it : ${inactiveOptions}" th:text="${c.tagName()} + ': ' + ${c.tagOptionName()} + (${it.last} ? '' : ', ')">Season: Christmas</span>
+                </p>
+            </section>
+        </div>
+
+        <div class="side">
+            <section class="card" aria-labelledby="au-h">
+                <h2 id="au-h" th:text="#{view.history}">History</h2>
+                <dl class="dl" style="grid-template-columns: 110px 1fr; font-size: 15px">
+                    <dt class="muted" th:text="#{view.created}">Created</dt>
+                    <dd th:text="${#temporals.format(game.createdLocal(), 'dd.MM.yyyy HH:mm')} + ' · ' + ${game.createdByName}">02.09.2026 · Mari Tamm</dd>
+                    <dt class="muted" th:text="#{view.updated}">Updated</dt>
+                    <dd th:text="${#temporals.format(game.updatedLocal(), 'dd.MM.yyyy HH:mm')} + ' · ' + ${game.updatedByName}">20.10.2026 · Mari Tamm</dd>
+                </dl>
+            </section>
+        </div>
+    </div>
+</main>
+</body>
+</html>

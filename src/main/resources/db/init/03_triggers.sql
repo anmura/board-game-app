@@ -318,6 +318,79 @@ CREATE TRIGGER trg_game_code_pending_only
 COMMENT ON TRIGGER trg_game_code_pending_only ON game IS
 'Takistab mängu koodi muutmist, kui mäng pole ootel. Käivitub ainult koodi tegelikul muutumisel.';
 
+CREATE OR REPLACE FUNCTION f_trg_game_insert_pending()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    RAISE EXCEPTION 'Uus mäng peab olema ootel'
+        USING ERRCODE = 'check_violation',
+              SCHEMA = TG_TABLE_SCHEMA,
+              TABLE = TG_TABLE_NAME,
+              CONSTRAINT = 'game_insert_pending',
+              DETAIL = format('Mäng %s, seisund %s', NEW.game_code, NEW.game_status_code),
+              HINT = 'Registreeri mäng ootel seisundis ja aktiveeri see eraldi (f_activate_game).';
+END;
+$$;
+
+COMMENT ON FUNCTION f_trg_game_insert_pending() IS
+'Ärireegel: registreeritud mäng on alati ootel; aktiivseks saab see ainult aktiveerimisega, mis
+kontrollib aktiveerimise eeltingimusi.';
+
+CREATE TRIGGER trg_game_insert_pending
+    BEFORE INSERT ON game
+    FOR EACH ROW
+    WHEN (NEW.game_status_code <> 'PENDING')
+    EXECUTE FUNCTION f_trg_game_insert_pending();
+
+COMMENT ON TRIGGER trg_game_insert_pending ON game IS
+'Takistab mängu lisamist muus kui ootel seisundis. Käivitub ainult siis.';
+
+CREATE OR REPLACE FUNCTION f_trg_game_editor_admin()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    -- Lukustame halduri rolli ja kasutaja rea, et neid ei eemaldataks ega blokeeritaks kontrolli ajal.
+    PERFORM 1
+    FROM role_assignment
+    INNER JOIN app_user ON app_user.app_user_id = role_assignment.app_user_id
+    WHERE role_assignment.app_user_id = NEW.updated_by_app_user_id
+      AND role_assignment.role_code = 'ADMIN'
+      AND app_user.app_user_status_code = 'ACTIVE'
+      AND (TG_OP = 'UPDATE' OR NEW.created_by_app_user_id = NEW.updated_by_app_user_id)
+    FOR SHARE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Mängu saab registreerida ja muuta ainult aktiivne haldur'
+            USING ERRCODE = 'check_violation',
+                  SCHEMA = TG_TABLE_SCHEMA,
+                  TABLE = TG_TABLE_NAME,
+                  CONSTRAINT = 'game_editor_admin',
+                  DETAIL = format('Mäng %s, registreerija %s, muutja %s', NEW.game_code,
+                                  NEW.created_by_app_user_id, NEW.updated_by_app_user_id),
+                  HINT = 'Registreerija ja muutja peab olema aktiivne kasutaja, kellel on halduri roll.';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+COMMENT ON FUNCTION f_trg_game_editor_admin() IS
+'Ärireegel: mängu registreerib ja muudab aktiivne haldur. Registreerimisel on registreerija ja muutja
+sama haldur; muutmisel kontrollitakse uut muutjat.';
+
+CREATE TRIGGER trg_game_editor_admin
+    BEFORE INSERT OR UPDATE OF created_by_app_user_id, updated_by_app_user_id ON game
+    FOR EACH ROW
+    EXECUTE FUNCTION f_trg_game_editor_admin();
+
+COMMENT ON TRIGGER trg_game_editor_admin ON game IS
+'Kontrollib mängu registreerimisel ja muutja määramisel, et registreerija ja muutja on aktiivne haldur.';
+
 CREATE OR REPLACE FUNCTION f_trg_game_activation_required_tags()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -403,6 +476,9 @@ CREATE TRIGGER trg_game_soft_delete_only
 
 COMMENT ON TRIGGER trg_game_soft_delete_only ON game IS
 'Takistab mängu kustutamist (lubatud on ainult pehme kustutamine).';
+
+/* VÄLJA KOMMENTEERITUD: ei ole seotud Mängude FAS-iga (broneeringud, haldurid, sildid).
+   Taasta, kui vastav funktsionaalne allsüsteem realiseeritakse.
 
 -- ---------------------------------------------------------------------
 -- 2. Eksemplari ei tohi broneerida kattuvateks perioodideks
@@ -763,6 +839,8 @@ CREATE TRIGGER trg_tag_option_flag_single
 
 COMMENT ON TRIGGER trg_tag_option_flag_single ON tag_option IS
 'Kontrollib valiku lisamisel, et lipul ei oleks rohkem kui üks valik.';
+
+*/
 
 -- ---------------------------------------------------------------------
 -- 7. Mängule määratav sildi valik

@@ -107,7 +107,9 @@ SELECT game_data.game_code,
        admin_user.app_user_id,
        CURRENT_TIMESTAMP(0) - INTERVAL '70 days', CURRENT_TIMESTAMP (0) - INTERVAL '70 days'
 FROM (VALUES
-    ('CATAN', 'Catani asustajad', 'Kauplemis- ja ehitusmäng, kus mängijad rajavad saarele asulaid ja teid.', 3.00, 1995), ('CARC', 'Carcassonne', 'Plaatide paigutamise mäng keskaegse Prantsusmaa maastikul.', 2.50, 2000), ('TTR-EU', 'Piletit, palun! Euroopa', 'Raudteeliinide ehitamise mäng Euroopa kaardil.', 3.50, 2005), ('DIXIT', 'Dixit', 'Fantaasiapiltidega jutustamis- ja äraarvamismäng.', 2.50, 2008), ('CODENAMES', 'Koodnimed', 'Meeskondlik sõnamäng, kus kapten vihjab ühe sõnaga.', 2.00, 2015), ('PANDEMIC', 'Pandeemia', 'Koostöömäng, kus mängijad peatavad nelja haiguse leviku.', 3.50, 2008), ('7WONDERS', '7 maailmaimet', 'Kaardimäng tsivilisatsiooni arendamisest kolme ajastu jooksul.', 4.00, 2010), ('AZUL', 'Azul', 'Mosaiigiplaatide kogumise ja paigutamise mäng.', 3.00, 2017), ('ALIAS', 'Alias', 'Seletamismäng: seleta sõna, ilma seda ennast ütlemata.', 2.00, 1989), ('TFM', 'Terraformeerides Marsi', 'Pikk strateegiamäng Marsi elamiskõlblikuks muutmisest.', 5.00, 2016), ('MONOPOLY', 'Monopol', 'Kinnisvaratehingute klassika.', 2.00, 1935), ('RISK', 'Risk', 'Maailma vallutamise strateegiamäng.', 2.50, 1959)
+    ('CATAN', 'Catani asustajad', 'Kauplemis- ja ehitusmäng, kus mängijad rajavad saarele asulaid ja teid.', 3.00, 1995), ('CARC', 'Carcassonne', 'Plaatide paigutamise mäng keskaegse Prantsusmaa maastikul.', 2.50, 2000), ('TTR-EU', 'Piletit, palun! Euroopa', 'Raudteeliinide ehitamise mäng Euroopa kaardil.', 3.50, 2005), ('DIXIT', 'Dixit', 'Fantaasiapiltidega jutustamis- ja äraarvamismäng.', 2.50, 2008), ('CODENAMES', 'Koodnimed', 'Meeskondlik sõnamäng, kus kapten vihjab ühe sõnaga.', 2.00, 2015), ('PANDEMIC', 'Pandeemia', 'Koostöömäng, kus mängijad peatavad nelja haiguse leviku.', 3.50, 2008), ('7WONDERS', '7 maailmaimet', 'Kaardimäng tsivilisatsiooni arendamisest kolme ajastu jooksul.', 4.00, 2010), ('AZUL', 'Azul', 'Mosaiigiplaatide kogumise ja paigutamise mäng.', 3.00, 2017), ('ALIAS', 'Alias', 'Seletamismäng: seleta sõna, ilma seda ennast ütlemata.', 2.00, 1989), ('TFM', 'Terraformeerides Marsi', 'Pikk strateegiamäng Marsi elamiskõlblikuks muutmisest.', 5.00, 2016), ('MONOPOLY', 'Monopol', 'Kinnisvaratehingute klassika.', 2.00, 1935), ('RISK', 'Risk', 'Maailma vallutamise strateegiamäng.', 2.50, 1959),
+    -- Pooleli registreering: pilte ja silte pole, aktiveerida ei saa.
+    ('WINGSPAN', 'Tiivad', NULL, 4.00, 2019)
     ) AS game_data (game_code, game_name, game_description, daily_price, release_year)
     CROSS JOIN (SELECT app_user_id FROM app_user WHERE email = 'mari.tamm@lauamang.ee') AS admin_user;
 
@@ -285,7 +287,7 @@ WHERE game_code IN ('MONOPOLY', 'RISK'); -- ajutiselt kataloogist väljas
 SELECT f_end_game(game_id, updated_by_app_user_id)
 FROM game
 WHERE game_code = 'RISK';
--- TFM jääb ootele (PENDING).
+-- TFM ja WINGSPAN jäävad ootele (PENDING).
 
 -- Mängu jäänud eksemplar on ajutiselt kasutusest väljas.
 UPDATE game_unit
@@ -324,7 +326,9 @@ FROM game_unit
 WHERE game_unit.inventory_number IN ('CATAN-001', 'DIXIT-001');
 
 UPDATE booking
-SET booking_status_code = 'RETURNED',
+SET total_price = (SELECT coalesce(sum(booking_line.daily_price), 0) FROM booking_line
+                   WHERE booking_line.booking_id = v_booking_id) * (rental_end - rental_start + 1),
+    booking_status_code = 'RETURNED',
     submitted_at        = CURRENT_TIMESTAMP(0) - INTERVAL '28 days', confirmed_at = CURRENT_TIMESTAMP (0) - INTERVAL '27 days', issued_at = CURRENT_TIMESTAMP (0) - INTERVAL '25 days', returned_at = CURRENT_TIMESTAMP (0) - INTERVAL '22 days'
 WHERE booking_id = v_booking_id;
 
@@ -356,7 +360,9 @@ SET line_late_fee = 2 * daily_price
 WHERE booking_id = v_booking_id;
 
 UPDATE booking
-SET booking_status_code = 'RETURNED',
+SET total_price = (SELECT coalesce(sum(booking_line.daily_price), 0) FROM booking_line
+                   WHERE booking_line.booking_id = v_booking_id) * (rental_end - rental_start + 1),
+    booking_status_code = 'RETURNED',
     submitted_at        = CURRENT_TIMESTAMP(0) - INTERVAL '17 days', confirmed_at = CURRENT_TIMESTAMP (0) - INTERVAL '16 days', issued_at = CURRENT_TIMESTAMP (0) - INTERVAL '15 days', returned_at = CURRENT_TIMESTAMP (0) - INTERVAL '10 days'
 WHERE booking_id = v_booking_id;
 
@@ -375,7 +381,9 @@ FROM game_unit
 WHERE game_unit.inventory_number IN ('PANDEMIC-001', '7WONDERS-001');
 
 UPDATE booking
-SET booking_status_code = 'ISSUED',
+SET total_price = (SELECT coalesce(sum(booking_line.daily_price), 0) FROM booking_line
+                   WHERE booking_line.booking_id = v_booking_id) * (rental_end - rental_start + 1),
+    booking_status_code = 'ISSUED',
     submitted_at        = CURRENT_TIMESTAMP(0) - INTERVAL '5 days', confirmed_at = CURRENT_TIMESTAMP (0) - INTERVAL '4 days', issued_at = CURRENT_TIMESTAMP (0) - INTERVAL '2 days'
 WHERE booking_id = v_booking_id;
 
@@ -394,7 +402,9 @@ FROM game_unit
 WHERE game_unit.inventory_number = 'TTR-EU-001';
 
 UPDATE booking
-SET booking_status_code = 'ISSUED',
+SET total_price = (SELECT coalesce(sum(booking_line.daily_price), 0) FROM booking_line
+                   WHERE booking_line.booking_id = v_booking_id) * (rental_end - rental_start + 1),
+    booking_status_code = 'ISSUED',
     submitted_at        = CURRENT_TIMESTAMP(0) - INTERVAL '8 days', confirmed_at = CURRENT_TIMESTAMP (0) - INTERVAL '7 days', issued_at = CURRENT_TIMESTAMP (0) - INTERVAL '6 days'
 WHERE booking_id = v_booking_id;
 
@@ -413,7 +423,9 @@ FROM game_unit
 WHERE game_unit.inventory_number IN ('CATAN-001', 'CATAN-002');
 
 UPDATE booking
-SET booking_status_code = 'CONFIRMED',
+SET total_price = (SELECT coalesce(sum(booking_line.daily_price), 0) FROM booking_line
+                   WHERE booking_line.booking_id = v_booking_id) * (rental_end - rental_start + 1),
+    booking_status_code = 'CONFIRMED',
     submitted_at        = CURRENT_TIMESTAMP(0) - INTERVAL '2 days', confirmed_at = CURRENT_TIMESTAMP (0) - INTERVAL '1 day'
 WHERE booking_id = v_booking_id;
 
@@ -432,7 +444,9 @@ FROM game_unit
 WHERE game_unit.inventory_number = 'AZUL-001';
 
 UPDATE booking
-SET booking_status_code = 'SUBMITTED',
+SET total_price = (SELECT coalesce(sum(booking_line.daily_price), 0) FROM booking_line
+                   WHERE booking_line.booking_id = v_booking_id) * (rental_end - rental_start + 1),
+    booking_status_code = 'SUBMITTED',
     submitted_at        = CURRENT_TIMESTAMP(0) - INTERVAL '12 hours'
 WHERE booking_id = v_booking_id;
 
@@ -451,7 +465,9 @@ FROM game_unit
 WHERE game_unit.inventory_number = 'ALIAS-001';
 
 UPDATE booking
-SET booking_status_code = 'REJECTED',
+SET total_price = (SELECT coalesce(sum(booking_line.daily_price), 0) FROM booking_line
+                   WHERE booking_line.booking_id = v_booking_id) * (rental_end - rental_start + 1),
+    booking_status_code = 'REJECTED',
     submitted_at        = CURRENT_TIMESTAMP(0) - INTERVAL '13 days'
 WHERE booking_id = v_booking_id;
 
@@ -470,7 +486,9 @@ FROM game_unit
 WHERE game_unit.inventory_number = 'CODENAMES-001';
 
 UPDATE booking
-SET booking_status_code = 'CANCELLED',
+SET total_price = (SELECT coalesce(sum(booking_line.daily_price), 0) FROM booking_line
+                   WHERE booking_line.booking_id = v_booking_id) * (rental_end - rental_start + 1),
+    booking_status_code = 'CANCELLED',
     submitted_at        = CURRENT_TIMESTAMP(0) - INTERVAL '3 days'
 WHERE booking_id = v_booking_id;
 END;

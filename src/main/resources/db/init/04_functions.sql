@@ -138,10 +138,190 @@ ja muutmise aeg. Eeltingimusi kontrollivad trigerid trg_game_status_transition j
 trg_game_no_future_bookings; eksemplarid lõpetab funktsioon ise samas operatsioonis. Tagastab mängu
 id või NULL, kui mängu pole.';
 
--- Funktsioone saab käivitada ainult rakenduse roll (vt 08_security.sql).
+-- ---------------------------------------------------------------------
+-- Mängu registreerimine ja andmete muutmine
+-- Halduri õigust, seisundit ja andmete vormingut kontrollivad trigerid ja
+-- kitsendused (vt 01_create_tables.sql ja 03_triggers.sql).
+-- ---------------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION f_register_game(
+    p_game_code        game.game_code%TYPE,
+    p_game_name        game.game_name%TYPE,
+    p_game_description game.game_description%TYPE,
+    p_daily_price      game.daily_price%TYPE,
+    p_release_year     game.release_year%TYPE,
+    p_app_user_id      game.created_by_app_user_id%TYPE)
+RETURNS game.game_id%TYPE
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+BEGIN ATOMIC
+    INSERT INTO game (game_code, game_name, game_description, daily_price, release_year,
+                      created_by_app_user_id, updated_by_app_user_id)
+    VALUES (p_game_code, p_game_name, p_game_description, p_daily_price, p_release_year,
+            p_app_user_id, p_app_user_id)
+    RETURNING game_id;
+END;
+
+COMMENT ON FUNCTION f_register_game(game.game_code%TYPE, game.game_name%TYPE, game.game_description%TYPE,
+    game.daily_price%TYPE, game.release_year%TYPE, game.created_by_app_user_id%TYPE) IS
+'OP6 Andmebaasioperatsiooni leping "Registreeri mäng" (Mängude FAS).
+Eeltingimused: registreerija on aktiivne haldur; kood on vormingus (tähed, numbrid, sidekriips) ja
+tõstutundetult unikaalne; nimi on antud; päevahind on positiivne; väljalaskeaasta, kui on antud, on
+1900-2100. Järeltingimus: mäng on registreeritud ootel seisundis, registreerija ja muutja on see
+haldur. Eeltingimusi kontrollivad kitsendused ja trigerid trg_game_editor_admin ning
+trg_game_insert_pending. Tagastab uue mängu id.';
+
+CREATE OR REPLACE FUNCTION f_update_game(
+    p_game_id          game.game_id%TYPE,
+    p_updated_at       game.updated_at%TYPE,
+    p_game_code        game.game_code%TYPE,
+    p_game_name        game.game_name%TYPE,
+    p_game_description game.game_description%TYPE,
+    p_daily_price      game.daily_price%TYPE,
+    p_release_year     game.release_year%TYPE,
+    p_app_user_id      game.updated_by_app_user_id%TYPE)
+RETURNS game.game_id%TYPE
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+BEGIN ATOMIC
+    UPDATE game
+    SET game_code = p_game_code,
+        game_name = p_game_name,
+        game_description = p_game_description,
+        daily_price = p_daily_price,
+        release_year = p_release_year,
+        updated_at = CURRENT_TIMESTAMP(0),
+        updated_by_app_user_id = p_app_user_id
+    WHERE game_id = p_game_id
+      AND updated_at = p_updated_at
+    RETURNING game_id;
+END;
+
+COMMENT ON FUNCTION f_update_game(game.game_id%TYPE, game.updated_at%TYPE, game.game_code%TYPE,
+    game.game_name%TYPE, game.game_description%TYPE, game.daily_price%TYPE, game.release_year%TYPE,
+    game.updated_by_app_user_id%TYPE) IS
+'OP7 Andmebaasioperatsiooni leping "Muuda mängu andmeid" (Mängude FAS).
+Eeltingimused: mäng pole lõpetatud; muutja on aktiivne haldur; koodi saab muuta ainult ootel mängul;
+andmed vastavad registreerimise reeglitele; mängu pole pärast vormi avamist muudetud (p_updated_at on
+mängu viimase muutmise aeg, optimistlik lukustamine). Järeltingimus: mängu andmed on muudetud, märgitud
+on muutja ja muutmise aeg. Tagastab mängu id või NULL, kui mängu pole või seda on vahepeal muudetud.
+Ülejäänud eeltingimusi kontrollivad kitsendused ja trigerid trg_game_closed_immutable,
+trg_game_code_pending_only ja trg_game_editor_admin.';
+
+CREATE OR REPLACE FUNCTION f_add_game_photo(
+    p_game_id     game_photo.game_id%TYPE,
+    p_image_url   game_photo.image_url%TYPE,
+    p_caption     game_photo.caption%TYPE,
+    p_sort_order  game_photo.sort_order%TYPE,
+    p_app_user_id game.updated_by_app_user_id%TYPE)
+RETURNS game_photo.game_photo_id%TYPE
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+BEGIN ATOMIC
+    -- Mängu rea muutmine lukustab mängu ja kontrollib, et mäng pole lõpetatud ja muutja on haldur.
+    UPDATE game
+    SET updated_at = CURRENT_TIMESTAMP(0),
+        updated_by_app_user_id = p_app_user_id
+    WHERE game_id = p_game_id;
+
+    INSERT INTO game_photo (game_id, image_url, caption, sort_order)
+    VALUES (p_game_id, p_image_url, p_caption, p_sort_order)
+    RETURNING game_photo_id;
+END;
+
+COMMENT ON FUNCTION f_add_game_photo(game_photo.game_id%TYPE, game_photo.image_url%TYPE,
+    game_photo.caption%TYPE, game_photo.sort_order%TYPE, game.updated_by_app_user_id%TYPE) IS
+'OP8 Andmebaasioperatsiooni leping "Lisa mängule pilt" (Mängude FAS, osa mängu andmete muutmisest).
+Eeltingimused: mäng on olemas ega ole lõpetatud; muutja on aktiivne haldur; pildi aadress algab
+http:// või https://; järjekorranumber on mängu piires unikaalne. Järeltingimus: pilt on lisatud,
+mängule on märgitud muutja ja muutmise aeg. Tagastab pildi id.';
+
+CREATE OR REPLACE FUNCTION f_remove_game_photo(
+    p_game_photo_id game_photo.game_photo_id%TYPE,
+    p_game_id       game_photo.game_id%TYPE,
+    p_app_user_id   game.updated_by_app_user_id%TYPE)
+RETURNS game_photo.game_photo_id%TYPE
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+BEGIN ATOMIC
+    UPDATE game
+    SET updated_at = CURRENT_TIMESTAMP(0),
+        updated_by_app_user_id = p_app_user_id
+    WHERE game_id = p_game_id;
+
+    DELETE FROM game_photo
+    WHERE game_photo_id = p_game_photo_id
+      AND game_id = p_game_id
+    RETURNING game_photo_id;
+END;
+
+COMMENT ON FUNCTION f_remove_game_photo(game_photo.game_photo_id%TYPE, game_photo.game_id%TYPE,
+    game.updated_by_app_user_id%TYPE) IS
+'OP9 Andmebaasioperatsiooni leping "Eemalda mängult pilt" (Mängude FAS, osa mängu andmete muutmisest).
+Eeltingimused: mäng pole lõpetatud; muutja on aktiivne haldur. Järeltingimus: pilt on eemaldatud,
+mängule on märgitud muutja ja muutmise aeg. Tagastab pildi id või NULL, kui mängul sellist pilti pole.';
+
+CREATE OR REPLACE FUNCTION f_set_game_tag_options(
+    p_game_id        game_characteristic.game_id%TYPE,
+    p_tag_id         tag.tag_id%TYPE,
+    p_tag_option_ids INTEGER[],
+    p_app_user_id    game.updated_by_app_user_id%TYPE)
+RETURNS game.game_id%TYPE
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+BEGIN ATOMIC
+    DELETE FROM game_characteristic
+    USING tag_option
+    WHERE game_characteristic.game_id = p_game_id
+      AND tag_option.tag_option_id = game_characteristic.tag_option_id
+      AND tag_option.tag_id = p_tag_id
+      AND game_characteristic.tag_option_id <> ALL (coalesce(p_tag_option_ids, '{}'));
+
+    INSERT INTO game_characteristic (game_id, tag_option_id)
+    SELECT p_game_id, tag_option.tag_option_id
+    FROM tag_option
+    WHERE tag_option.tag_id = p_tag_id
+      AND tag_option.tag_option_id = ANY (p_tag_option_ids)
+      AND tag_option.is_active
+    ON CONFLICT (game_id, tag_option_id) DO NOTHING;
+
+    -- Viimasena: lõpetatud mängu või mitte-halduri korral katkestab triger kogu operatsiooni.
+    UPDATE game
+    SET updated_at = CURRENT_TIMESTAMP(0),
+        updated_by_app_user_id = p_app_user_id
+    WHERE game_id = p_game_id
+    RETURNING game_id;
+END;
+
+COMMENT ON FUNCTION f_set_game_tag_options(game_characteristic.game_id%TYPE, tag.tag_id%TYPE, INTEGER[],
+    game.updated_by_app_user_id%TYPE) IS
+'OP10 Andmebaasioperatsiooni leping "Määra mängu sildi valikud" (Mängude FAS, osa mängu andmete
+muutmisest). Eeltingimused: mäng pole lõpetatud; muutja on aktiivne haldur; valikud on selle sildi
+aktiivsed valikud; ühe valikuga sildil on ülimalt üks valik. Järeltingimus: mängul on selle sildi
+kohta täpselt antud aktiivsed valikud (teiste siltide valikud ei muutu), märgitud on muutja ja
+muutmise aeg. Valikute reegleid kontrollivad trigerid trg_game_characteristic_active_option ja
+trg_game_characteristic_single_choice. Tagastab mängu id või NULL, kui mängu pole.';
+
+-- Funktsioone saab käivitada ainult halduri roll <omanik>_admin (vt 08_security.sql).
 REVOKE EXECUTE ON FUNCTION f_is_app_user_authenticated(app_user.email%TYPE, TEXT, role_assignment.role_code%TYPE) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION f_activate_game(game.game_id%TYPE, game.updated_by_app_user_id%TYPE) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION f_deactivate_game(game.game_id%TYPE, game.updated_by_app_user_id%TYPE) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION f_end_game(game.game_id%TYPE, game.updated_by_app_user_id%TYPE) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION f_register_game(game.game_code%TYPE, game.game_name%TYPE, game.game_description%TYPE,
+    game.daily_price%TYPE, game.release_year%TYPE, game.created_by_app_user_id%TYPE) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION f_update_game(game.game_id%TYPE, game.updated_at%TYPE, game.game_code%TYPE,
+    game.game_name%TYPE, game.game_description%TYPE, game.daily_price%TYPE, game.release_year%TYPE,
+    game.updated_by_app_user_id%TYPE) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION f_add_game_photo(game_photo.game_id%TYPE, game_photo.image_url%TYPE,
+    game_photo.caption%TYPE, game_photo.sort_order%TYPE, game.updated_by_app_user_id%TYPE) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION f_remove_game_photo(game_photo.game_photo_id%TYPE, game_photo.game_id%TYPE,
+    game.updated_by_app_user_id%TYPE) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION f_set_game_tag_options(game_characteristic.game_id%TYPE, tag.tag_id%TYPE, INTEGER[],
+    game.updated_by_app_user_id%TYPE) FROM PUBLIC;
 
 COMMIT;

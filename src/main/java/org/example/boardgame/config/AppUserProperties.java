@@ -4,7 +4,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * Database user the application connects as at runtime. It is created by db/init/08_security.sql as
- * {@code <owner>_app_user}, a member of the application role {@code <owner>_app}, which may only read the
+ * {@code <owner>_admin_user}, a member of the administrator role {@code <owner>_admin}, which may only read the
  * views and run the operation functions. The owner account (spring.datasource.*) is used only to create
  * and initialize the database and to set this user's password.
  *

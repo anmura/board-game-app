@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(#{error.title})}"></head>
+<body>
+<main class="auth">
+    <section class="card">
+        <span class="word" style="font-size: 24px">gameboards app</span>
+        <h1 th:text="${status == 404} ? #{error.notFound} : #{error.title}">Something went wrong</h1>
+        <p class="muted" th:text="#{error.text}">Try again.</p>
+        <a th:href="@{/admin/games}" class="btn b-line" style="align-self: flex-start" th:text="#{error.back}">Game list</a>
+    </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,181 @@
+package org.example.boardgame.admin.game;
+
+import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
+import org.example.boardgame.web.AdminUser;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+import java.io.IOException;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrlPattern;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class AdminGamePagesTest {
+
+    private static final EmbeddedPostgres postgres = start();
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @DynamicPropertySource
+    static void datasource(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", () -> postgres.getJdbcUrl("postgres", "board_game_pages"));
+        registry.add("spring.datasource.username", () -> "postgres");
+        registry.add("spring.datasource.password", () -> "postgres");
+        registry.add("app.database.external-data.enabled", () -> "false");
+        registry.add("app.database.app-user.username", () -> "");
+    }
+
+    @AfterAll
+    static void stop() throws IOException {
+        postgres.close();
+    }
+
+    @Test
+    void adminPagesNeedLogin() throws Exception {
+        mvc.perform(get("/admin/games")).andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrlPattern("**/login"));
+    }
+
+    @Test
+    void pagesRender() throws Exception {
+        mvc.perform(get("/login")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("value=\"mari.tamm@lauamang.ee\"")));
+        mvc.perform(get("/login").param("error", "")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Vale e-post või parool")));
+        mvc.perform(get("/admin/games/new").with(admin())).andExpect(status().isOk());
+        Integer tfm = jdbc.queryForObject("SELECT game_id FROM admin_game WHERE game_code = 'TFM'", Integer.class);
+        mvc.perform(get("/admin/games/{id}/edit", tfm).with(admin())).andExpect(status().isOk());
+        mvc.perform(get("/admin/games/{id}", tfm).param("lang", "ru").with(admin())).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Для активации нужно")));
+        mvc.perform(get("/admin/games").with(admin()))
+                .andExpect(content().string(containsString("Kõik</span> <strong>1")));
+    }
+
+    @Test
+    void onlyAdministratorsCanLogIn() throws Exception {
+        mvc.perform(formLogin("/login").user("email", "mari.tamm@lauamang.ee").password("Parool123"))
+                .andExpect(redirectedUrl("/admin/games"));
+        mvc.perform(formLogin("/login").user("email", "liis.mets@gmail.com").password("Parool123"))
+                .andExpect(redirectedUrl("/login?error"));
+    }
+
+    @Test
+    void listShowsGamesInEveryStatus() throws Exception {
+        mvc.perform(get("/admin/games").with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Catani asustajad")))
+                .andExpect(content().string(containsString("Tiivad")));
+        mvc.perform(get("/admin/games").param("status", "CLOSED").param("lang", "en").with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Risk")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Catani asustajad"))));
+    }
+
+    @Test
+    void adminCreatesThenEditsGame() throws Exception {
+        Integer difficulty = jdbc.queryForObject(
+                "SELECT tag_option_id FROM admin_tag_option WHERE tag_name = 'Raskusaste' AND tag_option_name = 'Lihtne'",
+                Integer.class);
+        Integer difficultyTag = jdbc.queryForObject(
+                "SELECT tag_id FROM admin_tag_option WHERE tag_option_id = ?", Integer.class, difficulty);
+        String location = mvc.perform(post("/admin/games").with(admin()).with(csrf())
+                        .param("code", "UNO-01").param("name", "Uno").param("dailyPrice", "1.50")
+                        .param("photoUrl", "https://pildid.lauamang.ee/uno.jpg")
+                        .param("tagOptions[" + difficultyTag + "]", String.valueOf(difficulty)))
+                .andExpect(status().is3xxRedirection())
+                .andReturn().getResponse().getRedirectedUrl();
+        assertThat(location).matches("/admin/games/\\d+");
+
+        mvc.perform(get(location).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("UNO-01")))
+                .andExpect(content().string(containsString("Lihtne")));
+        Integer id = Integer.valueOf(location.substring(location.lastIndexOf('/') + 1));
+        assertThat(jdbc.queryForObject("SELECT photo_count FROM admin_game WHERE game_id = ?", Long.class, id)).isEqualTo(1L);
+
+        String updatedAt = jdbc.queryForObject("SELECT updated_at FROM admin_game WHERE game_id = ?",
+                java.time.OffsetDateTime.class, id).toString();
+        mvc.perform(post(location).with(admin()).with(csrf())
+                        .param("updatedAt", updatedAt).param("code", "UNO-01").param("name", "Uno klassika")
+                        .param("dailyPrice", "2"))
+                .andExpect(redirectedUrl(location));
+        assertThat(jdbc.queryForObject("SELECT game_name FROM admin_game WHERE game_id = ?", String.class, id))
+                .isEqualTo("Uno klassika");
+        // The form above did not send the difficulty, so it was removed
+        assertThat(jdbc.queryForList("SELECT tag_option_id FROM admin_game_characteristic WHERE game_id = ?",
+                Integer.class, id)).isEqualTo(List.of());
+    }
+
+    @Test
+    void databaseRuleViolationIsShownAtTheField() throws Exception {
+        mvc.perform(post("/admin/games").with(admin()).with(csrf())
+                        .param("code", "catan").param("name", "Teine Catan").param("dailyPrice", "3"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Selline kood on juba kasutusel")));
+        mvc.perform(post("/admin/games").with(admin()).with(csrf())
+                        .param("code", "BAD CODE").param("name", " ").param("dailyPrice", "0"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Sisesta mängu nimi")))
+                .andExpect(content().string(containsString("Hind peab olema suurem kui 0")));
+    }
+
+    @Test
+    void draftStaysInTheForm() throws Exception {
+        String location = mvc.perform(post("/admin/games").with(admin()).with(csrf())
+                        .param("code", "DRAFT-01").param("name", "Mustand").param("dailyPrice", "1").param("draft", "true"))
+                .andExpect(redirectedUrlPattern("/admin/games/*/edit"))
+                .andReturn().getResponse().getRedirectedUrl();
+        assertThat(jdbc.queryForObject("SELECT game_status_code FROM admin_game WHERE game_code = 'DRAFT-01'", String.class))
+                .isEqualTo("PENDING");
+        mvc.perform(get(location).with(admin())).andExpect(status().isOk());
+    }
+
+    @Test
+    void closedGameCannotBeEdited() throws Exception {
+        Integer risk = jdbc.queryForObject("SELECT game_id FROM admin_game WHERE game_code = 'RISK'", Integer.class);
+        mvc.perform(get("/admin/games/{id}/edit", risk).with(admin()))
+                .andExpect(redirectedUrl("/admin/games/" + risk));
+    }
+
+    private RequestPostProcessor admin() {
+        AdminUser mari = jdbc.queryForObject(
+                "SELECT app_user_id, email, display_name FROM admin_user WHERE email = 'mari.tamm@lauamang.ee'",
+                (rs, n) -> new AdminUser(rs.getInt(1), rs.getString(2), rs.getString(3)));
+        return authentication(UsernamePasswordAuthenticationToken.authenticated(mari, null,
+                List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+    }
+
+    private static EmbeddedPostgres start() {
+        try {
+            return EmbeddedPostgres.start();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

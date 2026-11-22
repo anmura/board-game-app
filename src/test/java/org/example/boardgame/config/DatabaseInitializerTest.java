@@ -2,6 +2,7 @@ package org.example.boardgame.config;
 
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -40,6 +41,7 @@ class DatabaseInitializerTest {
         registry.add("spring.datasource.password", () -> "postgres");
         // A developer's .env must not make the tests connect to apex2
         registry.add("app.database.external-data.enabled", () -> "false");
+        registry.add("app.database.app-user.username", () -> "");
     }
 
     @AfterAll
@@ -89,6 +91,7 @@ class DatabaseInitializerTest {
     }
 
     @Test
+    @Disabled("Broneeringute FAS: trigerid ja f_submit_booking on välja kommenteeritud (07_booking_rules.sql, 03_triggers.sql)")
     void submitBookingAssignsUnitsAndPrices() {
         Integer bookingId = jdbcTemplate.queryForObject("""
                 SELECT f_submit_booking(booking_id, app_user_id)
@@ -105,6 +108,7 @@ class DatabaseInitializerTest {
     }
 
     @Test
+    @Disabled("Broneeringute FAS: trigerid ja f_submit_booking on välja kommenteeritud (07_booking_rules.sql, 03_triggers.sql)")
     void submitBookingFailsWhenUnitIsAlreadyBooked() {
         // Karl's abandoned cart gets a Catan box that Liis has already booked for these days.
         jdbcTemplate.update("""
@@ -184,7 +188,72 @@ class DatabaseInitializerTest {
                 .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"));
     }
 
+    private static final String MARI = "(SELECT app_user_id FROM app_user WHERE email = 'mari.tamm@lauamang.ee')";
+    private static final String LIIS = "(SELECT app_user_id FROM app_user WHERE email = 'liis.mets@gmail.com')";
+
     @Test
+    @Transactional
+    void adminRegistersAndEditsPendingGame() {
+        Integer id = jdbcTemplate.queryForObject(
+                "SELECT f_register_game('Wingspan-EE', 'Tiivad EE', NULL, 4.50, 2019::SMALLINT, " + MARI + ")", Integer.class);
+        assertThat(jdbcTemplate.queryForObject("SELECT game_status_code FROM admin_game WHERE game_id = ?", String.class, id))
+                .isEqualTo("PENDING");
+        // Code is unique case-insensitively
+        jdbcTemplate.execute("SAVEPOINT before_duplicate");
+        assertThatThrownBy(() -> jdbcTemplate.queryForObject(
+                "SELECT f_register_game('wingspan-ee', 'X', NULL, 1, NULL, " + MARI + ")", Integer.class))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23505"));
+        jdbcTemplate.execute("ROLLBACK TO SAVEPOINT before_duplicate");
+
+        jdbcTemplate.queryForObject("SELECT f_add_game_photo(?, 'https://pildid.lauamang.ee/tiivad.jpg', 'Karp', 1::SMALLINT, "
+                + MARI + ")", Integer.class, id);
+        jdbcTemplate.queryForObject("""
+                SELECT f_set_game_tag_options(?, tag_id, ARRAY(SELECT tag_option_id FROM admin_tag_option o
+                                                             WHERE o.tag_id = t.tag_id AND tag_option_name = 'Keskmine'), """
+                + MARI + ") FROM tag t WHERE tag_name = 'Raskusaste'", Integer.class, id);
+        assertThat(jdbcTemplate.queryForList("SELECT tag_option_name FROM admin_game_characteristic WHERE game_id = ?",
+                String.class, id)).containsExactly("Keskmine");
+        assertThat(jdbcTemplate.queryForObject("SELECT photo_count FROM admin_game WHERE game_id = ?", Long.class, id))
+                .isEqualTo(1L);
+
+        Object updatedAt = jdbcTemplate.queryForObject("SELECT updated_at FROM admin_game WHERE game_id = ?",
+                java.time.OffsetDateTime.class, id);
+        assertThat(jdbcTemplate.queryForObject("SELECT f_update_game(?, ?, 'WINGSPAN-EE', 'Tiivad', 'Lindude mäng', 5, NULL, "
+                + MARI + ")", Integer.class, id, updatedAt)).isEqualTo(id);
+        // The form was opened before the change above: optimistic locking refuses the second save
+        assertThat(jdbcTemplate.queryForObject("SELECT f_update_game(?, ?, 'WINGSPAN-EE', 'Vana', NULL, 5, NULL, "
+                + MARI + ")", Integer.class, id, java.time.OffsetDateTime.parse("2025-01-01T00:00:00Z"))).isNull();
+        assertThat(jdbcTemplate.queryForObject("SELECT game_name FROM admin_game WHERE game_id = ?", String.class, id))
+                .isEqualTo("Tiivad");
+    }
+
+    @Test
+    void onlyActiveAdminRegistersPendingGames() {
+        assertThatThrownBy(() -> jdbcTemplate.queryForObject(
+                "SELECT f_register_game('PLAYER-GAME', 'X', NULL, 1, NULL, " + LIIS + ")", Integer.class))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"))
+                .hasMessageContaining("haldur");
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                INSERT INTO game (game_code, game_name, daily_price, game_status_code, created_by_app_user_id, updated_by_app_user_id)
+                SELECT 'DIRECT', 'Otse', 1, 'ACTIVE', app_user_id, app_user_id FROM app_user WHERE email = 'mari.tamm@lauamang.ee'"""))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"))
+                .hasMessageContaining("ootel");
+    }
+
+    @Test
+    void closedGameGetsNoPhotosOrTags() {
+        assertThatThrownBy(() -> jdbcTemplate.queryForObject(
+                "SELECT f_add_game_photo(game_id, 'https://x.ee/a.jpg', NULL, 9::SMALLINT, " + MARI
+                + ") FROM game WHERE game_code = 'RISK'", Integer.class))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"));
+        assertThatThrownBy(() -> jdbcTemplate.queryForObject(
+                "SELECT f_set_game_tag_options(game_id, 1, '{}', " + MARI + ") FROM game WHERE game_code = 'RISK'",
+                Integer.class))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"));
+    }
+
+    @Test
+    @Disabled("Broneeringute FAS: trigerid ja f_submit_booking on välja kommenteeritud (07_booking_rules.sql, 03_triggers.sql)")
     void bookingStatusFollowsStateDiagram() {
         assertThatThrownBy(() -> jdbcTemplate.update(
                 "UPDATE booking SET booking_status_code = 'CONFIRMED' WHERE booking_status_code = 'RETURNED'"))
@@ -286,6 +355,7 @@ class DatabaseInitializerTest {
     }
 
     @Test
+    @Disabled("Broneeringute FAS: trigerid ja f_submit_booking on välja kommenteeritud (07_booking_rules.sql, 03_triggers.sql)")
     void totalPriceFollowsLinesAndRentalPeriod() {
         Integer bookingId = jdbcTemplate.queryForObject("""
                 SELECT booking_id FROM booking INNER JOIN app_user USING (app_user_id)
@@ -307,32 +377,33 @@ class DatabaseInitializerTest {
     @Test
     void publicHasNoPrivilegesButAppRoleUsesViewsAndOperations() {
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT has_function_privilege('public', 'f_trg_tag_immutable()', 'EXECUTE')", Boolean.class)).isFalse();
+                "SELECT has_function_privilege('public', 'f_trg_game_closed_immutable()', 'EXECUTE')", Boolean.class)).isFalse();
         assertThat(jdbcTemplate.queryForObject("""
                 SELECT has_schema_privilege('public', 'public', 'USAGE')
                     OR has_schema_privilege('public', 'public', 'CREATE')""", Boolean.class)).isFalse();
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT has_schema_privilege('postgres_app', 'public', 'USAGE')", Boolean.class)).isTrue();
+                "SELECT has_schema_privilege('postgres_admin', 'public', 'USAGE')", Boolean.class)).isTrue();
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT has_table_privilege('postgres_app', 'catalog_game', 'SELECT')", Boolean.class)).isTrue();
+                "SELECT has_table_privilege('postgres_admin', 'catalog_game', 'SELECT')", Boolean.class)).isTrue();
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT has_table_privilege('postgres_app', 'app_user', 'SELECT')", Boolean.class)).isFalse();
+                "SELECT has_table_privilege('postgres_admin', 'app_user', 'SELECT')", Boolean.class)).isFalse();
         assertThat(jdbcTemplate.queryForObject("""
-                SELECT has_function_privilege('postgres_app',
-                    'f_submit_booking(integer, integer)', 'EXECUTE')""", Boolean.class)).isTrue();
+                SELECT has_function_privilege('postgres_admin',
+                    'f_register_game(identifier_text, character varying, not_empty_text, daily_price_amount, smallint, integer)',
+                    'EXECUTE')""", Boolean.class)).isTrue();
     }
 
     @Test
     void appUserReadsViewsAndRunsOperationsButCannotTouchTables() {
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT pg_has_role('postgres_app_user', 'postgres_app', 'USAGE')", Boolean.class)).isTrue();
+                "SELECT pg_has_role('postgres_admin_user', 'postgres_admin', 'USAGE')", Boolean.class)).isTrue();
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'postgres_app'", Boolean.class)).isFalse();
+                "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'postgres_admin'", Boolean.class)).isFalse();
 
         // getJdbcUrl puts the user into the URL, where it overrides the DataSource user
         JdbcTemplate app = new JdbcTemplate(new DriverManagerDataSource(
-                postgres.getJdbcUrl("postgres_app_user", "board_game_test"), "postgres_app_user", "unused"));
-        assertThat(app.queryForObject("SELECT current_user", String.class)).isEqualTo("postgres_app_user");
+                postgres.getJdbcUrl("postgres_admin_user", "board_game_test"), "postgres_admin_user", "unused"));
+        assertThat(app.queryForObject("SELECT current_user", String.class)).isEqualTo("postgres_admin_user");
         assertThat(app.queryForObject("SELECT count(*) FROM catalog_game", Integer.class)).isPositive();
         assertThat(app.queryForObject("SELECT f_is_app_user_authenticated(?, ?, ?)", Boolean.class,
                 "mari.tamm@lauamang.ee", "Parool123", "ADMIN")).isTrue();
