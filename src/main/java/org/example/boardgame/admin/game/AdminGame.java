@@ -19,6 +19,8 @@ public record AdminGame(
         OffsetDateTime updatedAt,
         String createdByName,
         String updatedByName,
+        String createdByEmail,
+        String updatedByEmail,
         String coverImageUrl,
         long photoCount,
         long unitCount,

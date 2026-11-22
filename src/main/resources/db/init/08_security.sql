@@ -81,6 +81,7 @@ BEGIN
                    'game_photo.caption%%TYPE, game_photo.sort_order%%TYPE, game.updated_by_app_user_id%%TYPE), '
                    'f_remove_game_photo(game_photo.game_photo_id%%TYPE, game_photo.game_id%%TYPE, '
                    'game.updated_by_app_user_id%%TYPE), '
+                   'f_set_game_photo_order(game_photo.game_id%%TYPE, INTEGER[], game.updated_by_app_user_id%%TYPE), '
                    'f_set_game_tag_options(game_characteristic.game_id%%TYPE, tag.tag_id%%TYPE, INTEGER[], '
                    'game.updated_by_app_user_id%%TYPE) TO %I', v_admin_role);
 

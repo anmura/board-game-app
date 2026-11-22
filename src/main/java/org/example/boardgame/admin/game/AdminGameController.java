@@ -80,7 +80,7 @@ public class AdminGameController {
         if (!errors.hasErrors()) {
             try {
                 int id = service.register(form, admin.appUserId());
-                return afterSave(id, draft != null, "notice.game.created", redirect);
+                return afterSave(id, draft != null, true, "notice.game.created", admin, redirect);
             } catch (DataAccessException e) {
                 if (!GameErrors.reject(e, errors)) {
                     throw e;
@@ -108,7 +108,7 @@ public class AdminGameController {
         if (!errors.hasErrors()) {
             try {
                 if (service.update(id, form, admin.appUserId())) {
-                    return afterSave(id, draft != null, "notice.game.saved", redirect);
+                    return afterSave(id, draft != null, game.pending(), "notice.game.saved", admin, redirect);
                 }
                 errors.reject("error.game.stale");
             } catch (DataAccessException e) {
@@ -137,6 +137,19 @@ public class AdminGameController {
         return form(game, GameForm.of(game, service.characteristics(id)), model);
     }
 
+    @PostMapping("/{id}/photos/{photoId}/move")
+    public String movePhoto(@PathVariable int id, @PathVariable int photoId, @RequestParam String direction,
+                            @AuthenticationPrincipal AdminUser admin, RedirectAttributes redirect) {
+        load(id);
+        try {
+            service.movePhoto(id, photoId, "earlier".equals(direction), admin.appUserId());
+        } catch (DataAccessException e) {
+            redirect.addFlashAttribute("error", "error.game.closed");
+            return "redirect:/admin/games/" + id;
+        }
+        return "redirect:/admin/games/" + id + "/edit#photos";
+    }
+
     @PostMapping("/{id}/photos/{photoId}/delete")
     public String removePhoto(@PathVariable int id, @PathVariable int photoId,
                               @AuthenticationPrincipal AdminUser admin, RedirectAttributes redirect) {
@@ -150,10 +163,28 @@ public class AdminGameController {
         return "redirect:/admin/games/" + id + "/edit#photos";
     }
 
-    /** "Save draft" keeps the administrator in the form; the main button opens the game view. */
-    private static String afterSave(int id, boolean draft, String notice, RedirectAttributes redirect) {
-        redirect.addFlashAttribute("notice", draft ? "notice.game.draftSaved" : notice);
-        return draft ? "redirect:/admin/games/" + id + "/edit" : "redirect:/admin/games/" + id;
+    /**
+     * "Save draft" keeps the administrator in the form. For a pending game the main button saves and
+     * activates; when the database refuses the activation the saved draft opens again with the reasons.
+     */
+    private String afterSave(int id, boolean draft, boolean activate, String notice, AdminUser admin,
+                             RedirectAttributes redirect) {
+        String edit = "redirect:/admin/games/" + id + "/edit";
+        if (draft) {
+            redirect.addFlashAttribute("notice", "notice.game.draftSaved");
+            return edit;
+        }
+        if (activate) {
+            try {
+                service.activate(id, admin.appUserId());
+            } catch (DataAccessException e) {
+                redirect.addFlashAttribute("activationFailed", true);
+                return edit;
+            }
+            notice = "notice.game.activated";
+        }
+        redirect.addFlashAttribute("notice", notice);
+        return "redirect:/admin/games/" + id;
     }
 
     private String form(AdminGame game, GameForm form, Model model) {

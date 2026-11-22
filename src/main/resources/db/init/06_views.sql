@@ -185,6 +185,8 @@ SELECT game.game_id,
        game.updated_at,
        concat_ws(' ', creator.given_name, creator.family_name) AS created_by_name,
        concat_ws(' ', updater.given_name, updater.family_name) AS updated_by_name,
+       creator.email AS created_by_email,
+       updater.email AS updated_by_email,
        (SELECT game_photo.image_url
         FROM game_photo
         WHERE game_photo.game_id = game.game_id

@@ -26,6 +26,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrlPattern;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -104,27 +105,37 @@ class AdminGamePagesTest {
                 Integer.class);
         Integer difficultyTag = jdbc.queryForObject(
                 "SELECT tag_id FROM admin_tag_option WHERE tag_option_id = ?", Integer.class, difficulty);
-        String location = mvc.perform(post("/admin/games").with(admin()).with(csrf())
+        // "Activate" saves the game; it has no unit, so activation fails and the saved draft opens again
+        String editLocation = mvc.perform(post("/admin/games").with(admin()).with(csrf())
                         .param("code", "UNO-01").param("name", "Uno").param("dailyPrice", "1.50")
                         .param("photoUrl", "https://pildid.lauamang.ee/uno.jpg")
                         .param("tagOptions[" + difficultyTag + "]", String.valueOf(difficulty)))
                 .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("activationFailed", true))
                 .andReturn().getResponse().getRedirectedUrl();
-        assertThat(location).matches("/admin/games/\\d+");
+        assertThat(editLocation).matches("/admin/games/[0-9]+/edit");
+        String location = editLocation.substring(0, editLocation.length() - "/edit".length());
 
+        mvc.perform(get(editLocation).with(admin()).flashAttr("activationFailed", true))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("mängu ei saa veel aktiveerida")))
+                .andExpect(content().string(containsString("lisa vähemalt üks aktiivne eksemplar")));
         mvc.perform(get(location).with(admin()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("UNO-01")))
                 .andExpect(content().string(containsString("Lihtne")));
         Integer id = Integer.valueOf(location.substring(location.lastIndexOf('/') + 1));
         assertThat(jdbc.queryForObject("SELECT photo_count FROM admin_game WHERE game_id = ?", Long.class, id)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT game_status_code FROM admin_game WHERE game_id = ?", String.class, id))
+                .isEqualTo("PENDING");
 
         String updatedAt = jdbc.queryForObject("SELECT updated_at FROM admin_game WHERE game_id = ?",
                 java.time.OffsetDateTime.class, id).toString();
         mvc.perform(post(location).with(admin()).with(csrf())
                         .param("updatedAt", updatedAt).param("code", "UNO-01").param("name", "Uno klassika")
                         .param("dailyPrice", "2"))
-                .andExpect(redirectedUrl(location));
+                .andExpect(redirectedUrl(editLocation))
+                .andExpect(flash().attribute("activationFailed", true));
         assertThat(jdbc.queryForObject("SELECT game_name FROM admin_game WHERE game_id = ?", String.class, id))
                 .isEqualTo("Uno klassika");
         // The form above did not send the difficulty, so it was removed
@@ -154,6 +165,22 @@ class AdminGamePagesTest {
         assertThat(jdbc.queryForObject("SELECT game_status_code FROM admin_game WHERE game_code = 'DRAFT-01'", String.class))
                 .isEqualTo("PENDING");
         mvc.perform(get(location).with(admin())).andExpect(status().isOk());
+    }
+
+    @Test
+    void photoMovesToCover() throws Exception {
+        Integer catan = jdbc.queryForObject("SELECT game_id FROM admin_game WHERE game_code = 'CATAN'", Integer.class);
+        List<Integer> before = jdbc.queryForList(
+                "SELECT game_photo_id FROM admin_game_photo WHERE game_id = ? ORDER BY sort_order", Integer.class, catan);
+        assertThat(before).hasSize(2);
+        mvc.perform(post("/admin/games/{id}/photos/{pid}/move", catan, before.get(1))
+                        .param("direction", "earlier").with(admin()).with(csrf()))
+                .andExpect(redirectedUrl("/admin/games/" + catan + "/edit#photos"));
+        assertThat(jdbc.queryForList(
+                "SELECT game_photo_id FROM admin_game_photo WHERE game_id = ? ORDER BY sort_order", Integer.class, catan))
+                .containsExactly(before.get(1), before.get(0));
+        assertThat(jdbc.queryForObject("SELECT sort_order FROM admin_game_photo WHERE game_photo_id = ?",
+                Integer.class, before.get(1))).isEqualTo(1);
     }
 
     @Test

@@ -103,9 +103,9 @@
                 <h2 id="au-h" th:text="#{view.history}">History</h2>
                 <dl class="dl" style="grid-template-columns: 110px 1fr; font-size: 15px">
                     <dt class="muted" th:text="#{view.created}">Created</dt>
-                    <dd th:text="${#temporals.format(game.createdLocal(), 'dd.MM.yyyy HH:mm')} + ' · ' + ${game.createdByName}">02.09.2026 · Mari Tamm</dd>
+                    <dd th:text="${#temporals.format(game.createdLocal(), 'dd.MM.yyyy HH:mm')} + ' · ' + ${game.createdByName} + ' (' + ${game.createdByEmail} + ')'">02.09.2026 · Mari Tamm</dd>
                     <dt class="muted" th:text="#{view.updated}">Updated</dt>
-                    <dd th:text="${#temporals.format(game.updatedLocal(), 'dd.MM.yyyy HH:mm')} + ' · ' + ${game.updatedByName}">20.10.2026 · Mari Tamm</dd>
+                    <dd th:text="${#temporals.format(game.updatedLocal(), 'dd.MM.yyyy HH:mm')} + ' · ' + ${game.updatedByName} + ' (' + ${game.updatedByEmail} + ')'">20.10.2026 · Mari Tamm</dd>
                 </dl>
             </section>
         </div>

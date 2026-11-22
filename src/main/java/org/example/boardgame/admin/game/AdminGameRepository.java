@@ -100,11 +100,28 @@ public class AdminGameRepository {
         return !ids.isEmpty() && ids.get(0) != null;
     }
 
+    /** OP2: the activation preconditions are checked by triggers, which raise an error when one fails. */
+    public void activate(int gameId, int adminId) {
+        jdbc.sql("SELECT f_activate_game(?, ?)")
+                .params(gameId, adminId)
+                .query(Integer.class)
+                .list();
+    }
+
     public void addPhoto(int gameId, String imageUrl, String caption, int sortOrder, int adminId) {
         jdbc.sql("SELECT f_add_game_photo(?, ?, ?, CAST(? AS SMALLINT), ?)")
                 .params(gameId, imageUrl, caption, sortOrder, adminId)
                 .query(Integer.class)
                 .single();
+    }
+
+    /** OP11: renumbers the game's photos 1, 2, 3 ... in the given order; the first is the cover. */
+    public void setPhotoOrder(int gameId, List<Integer> photoIds, int adminId) {
+        String array = photoIds.stream().map(String::valueOf).collect(Collectors.joining(",", "{", "}"));
+        jdbc.sql("SELECT f_set_game_photo_order(?, CAST(? AS INTEGER[]), ?)")
+                .params(gameId, array, adminId)
+                .query(Integer.class)
+                .list();
     }
 
     public void removePhoto(int gameId, int gamePhotoId, int adminId) {

@@ -222,7 +222,8 @@ CREATE TABLE game_photo (
     caption       VARCHAR(200),
     sort_order    sort_position,
     CONSTRAINT pk_game_photo PRIMARY KEY (game_photo_id),
-    CONSTRAINT ak_game_photo_sort_order UNIQUE (game_id, sort_order),
+    -- DEFERRABLE: kontrollitakse lause lõpus, et piltide järjekorda saaks muuta ühe lausega.
+    CONSTRAINT ak_game_photo_sort_order UNIQUE (game_id, sort_order) DEFERRABLE INITIALLY IMMEDIATE,
     CONSTRAINT fk_game_photo_game FOREIGN KEY (game_id)
         REFERENCES game (game_id) ON DELETE CASCADE,
     CONSTRAINT chk_game_photo_image_url_protocol CHECK (image_url ~* '^https?://[^[:space:]]+$'),

@@ -307,6 +307,36 @@ kohta täpselt antud aktiivsed valikud (teiste siltide valikud ei muutu), märgi
 muutmise aeg. Valikute reegleid kontrollivad trigerid trg_game_characteristic_active_option ja
 trg_game_characteristic_single_choice. Tagastab mängu id või NULL, kui mängu pole.';
 
+CREATE OR REPLACE FUNCTION f_set_game_photo_order(
+    p_game_id        game_photo.game_id%TYPE,
+    p_game_photo_ids INTEGER[],
+    p_app_user_id    game.updated_by_app_user_id%TYPE)
+RETURNS game.game_id%TYPE
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+BEGIN ATOMIC
+    -- Üks lause: kordumatust järjekorranumbrist kinni pidamist kontrollitakse lause lõpus.
+    UPDATE game_photo
+    SET sort_order = new_order.photo_position
+    FROM unnest(p_game_photo_ids) WITH ORDINALITY AS new_order (game_photo_id, photo_position)
+    WHERE game_photo.game_photo_id = new_order.game_photo_id
+      AND game_photo.game_id = p_game_id;
+
+    UPDATE game
+    SET updated_at = CURRENT_TIMESTAMP(0),
+        updated_by_app_user_id = p_app_user_id
+    WHERE game_id = p_game_id
+    RETURNING game_id;
+END;
+
+COMMENT ON FUNCTION f_set_game_photo_order(game_photo.game_id%TYPE, INTEGER[], game.updated_by_app_user_id%TYPE) IS
+'OP11 Andmebaasioperatsiooni leping "Muuda mängu piltide järjekorda" (Mängude FAS, osa mängu andmete
+muutmisest). Eeltingimused: mäng pole lõpetatud; muutja on aktiivne haldur; massiivis on kõik mängu
+pildid soovitud järjekorras. Järeltingimus: piltide järjekorranumbrid on 1, 2, 3 ... massiivi järjekorras
+(esimene on kaanepilt), mängule on märgitud muutja ja muutmise aeg. Lõpetatud mängu korral katkestab
+triger trg_game_photo_closed_game operatsiooni. Tagastab mängu id või NULL, kui mängu pole.';
+
 -- Funktsioone saab käivitada ainult halduri roll <omanik>_admin (vt 08_security.sql).
 REVOKE EXECUTE ON FUNCTION f_is_app_user_authenticated(app_user.email%TYPE, TEXT, role_assignment.role_code%TYPE) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION f_activate_game(game.game_id%TYPE, game.updated_by_app_user_id%TYPE) FROM PUBLIC;
@@ -320,6 +350,8 @@ REVOKE EXECUTE ON FUNCTION f_update_game(game.game_id%TYPE, game.updated_at%TYPE
 REVOKE EXECUTE ON FUNCTION f_add_game_photo(game_photo.game_id%TYPE, game_photo.image_url%TYPE,
     game_photo.caption%TYPE, game_photo.sort_order%TYPE, game.updated_by_app_user_id%TYPE) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION f_remove_game_photo(game_photo.game_photo_id%TYPE, game_photo.game_id%TYPE,
+    game.updated_by_app_user_id%TYPE) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION f_set_game_photo_order(game_photo.game_id%TYPE, INTEGER[],
     game.updated_by_app_user_id%TYPE) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION f_set_game_tag_options(game_characteristic.game_id%TYPE, tag.tag_id%TYPE, INTEGER[],
     game.updated_by_app_user_id%TYPE) FROM PUBLIC;

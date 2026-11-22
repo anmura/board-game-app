@@ -42,6 +42,12 @@ public class AdminGameService {
         return updated;
     }
 
+    /** Activates a pending game; fails when a tag option, a photo or an active unit is missing. */
+    @Transactional
+    public void activate(int gameId, int adminId) {
+        games.activate(gameId, adminId);
+    }
+
     /** Adds the photo after the game's current last photo. */
     @Transactional
     public void addPhoto(int gameId, PhotoForm form, int adminId) {
@@ -50,6 +56,20 @@ public class AdminGameService {
                 .max()
                 .orElse(0) + 1;
         games.addPhoto(gameId, form.getImageUrl(), form.getCaption(), nextOrder, adminId);
+    }
+
+    /** Moves the photo one place earlier (towards the cover) or later. */
+    @Transactional
+    public void movePhoto(int gameId, int gamePhotoId, boolean earlier, int adminId) {
+        List<Integer> ids = new java.util.ArrayList<>(games.findPhotos(gameId).stream()
+                .map(GameRows.Photo::gamePhotoId).toList());
+        int from = ids.indexOf(gamePhotoId);
+        int to = earlier ? from - 1 : from + 1;
+        if (from < 0 || to < 0 || to >= ids.size()) {
+            return;
+        }
+        java.util.Collections.swap(ids, from, to);
+        games.setPhotoOrder(gameId, ids, adminId);
     }
 
     @Transactional

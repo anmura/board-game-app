@@ -27,7 +27,7 @@
             <button th:if="${!edit or game.pending()}" type="submit" form="game-form" name="draft" value="true"
                     class="btn b-line" th:text="#{action.saveDraft}">Save draft</button>
             <button type="submit" form="game-form" class="btn b-coral"
-                    th:text="${edit} ? #{action.save} : #{action.create}">Create game</button>
+                    th:text="${edit and !game.pending()} ? #{action.save} : #{action.activate}">Activate</button>
         </div>
     </div>
 
@@ -37,6 +37,18 @@
     </div>
 
     <th:block th:replace="~{fragments :: flash}"></th:block>
+
+    <div th:if="${activationFailed != null and edit}" class="note bad" role="alert">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FF9AA4" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v6M12 16.5v.5"></path></svg>
+        <span>
+            <span th:text="#{activation.failed}">Changes are saved, but the game cannot be activated yet:</span>
+            <ul>
+                <li th:each="t : ${tagGroups}" th:if="${t.missing()}" th:text="#{view.missingTag(${t.name()})}">Choose Genre</li>
+                <li th:if="${game.photoCount == 0}" th:text="#{view.missingPhoto}">Add a photo</li>
+                <li th:if="${game.activeUnitCount == 0}" th:text="#{view.missingUnit}">Add an active unit</li>
+            </ul>
+        </span>
+    </div>
     <th:block th:object="${gameForm}"><th:block th:replace="~{fragments :: globalErrors}"></th:block></th:block>
     <th:block th:object="${photoForm}"><th:block th:replace="~{fragments :: globalErrors}"></th:block></th:block>
 
@@ -89,9 +101,21 @@
                         <span class="chip" th:text="${it.first} ? (${it.count} + ' · ' + #{form.cover}) : ${it.count}">1</span></div>
                     <figcaption>
                         <span th:text="${p.caption} ?: '—'">Box</span>
-                        <form th:action="@{/admin/games/{id}/photos/{pid}/delete(id=${game.gameId}, pid=${p.gamePhotoId})}" method="post">
-                            <button type="submit" class="btn b-danger b-sm" th:text="#{action.remove}">Remove</button>
-                        </form>
+                        <span class="actions" style="gap: 6px">
+                            <form th:unless="${it.first}" method="post"
+                                  th:action="@{/admin/games/{id}/photos/{pid}/move(id=${game.gameId}, pid=${p.gamePhotoId}, direction='earlier')}">
+                                <button type="submit" class="btn b-line b-sm" th:title="#{photo.moveEarlier}"
+                                        th:attr="aria-label=#{photo.moveEarlier}">←</button>
+                            </form>
+                            <form th:unless="${it.last}" method="post"
+                                  th:action="@{/admin/games/{id}/photos/{pid}/move(id=${game.gameId}, pid=${p.gamePhotoId}, direction='later')}">
+                                <button type="submit" class="btn b-line b-sm" th:title="#{photo.moveLater}"
+                                        th:attr="aria-label=#{photo.moveLater}">→</button>
+                            </form>
+                            <form th:action="@{/admin/games/{id}/photos/{pid}/delete(id=${game.gameId}, pid=${p.gamePhotoId})}" method="post">
+                                <button type="submit" class="btn b-danger b-sm" th:text="#{action.remove}">Remove</button>
+                            </form>
+                        </span>
                     </figcaption>
                 </figure>
             </div>
@@ -155,7 +179,7 @@
         <button th:if="${!edit or game.pending()}" type="submit" form="game-form" name="draft" value="true"
                 class="btn b-line" th:text="#{action.saveDraft}">Save draft</button>
         <button type="submit" form="game-form" class="btn b-coral"
-                th:text="${edit} ? #{action.save} : #{action.create}">Create game</button>
+                th:text="${edit and !game.pending()} ? #{action.save} : #{action.activate}">Activate</button>
     </div>
 </main>
 

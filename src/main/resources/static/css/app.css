@@ -128,7 +128,7 @@ fieldset.tags.req legend { color: #FFD58A; }
 .photo .pic { position: relative; height: 120px; border-radius: 16px; background: #20284A; overflow: hidden; }
 .photo .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .photo .pic .chip { position: absolute; top: 8px; left: 8px; height: 26px; background: var(--bg); }
-.photo figcaption { font-size: 14px; color: var(--soft); display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.photo figcaption { font-size: 14px; color: var(--soft); display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; }
 
 /* View */
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
