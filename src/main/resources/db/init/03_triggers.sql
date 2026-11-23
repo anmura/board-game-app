@@ -53,8 +53,9 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    -- Lukustame mängu pildid, et neid ei eemaldataks kontrolli ajal.
-    PERFORM 1 FROM game_photo WHERE game_id = NEW.game_id FOR SHARE;
+    -- Lukustame mängu pildid (id järjekorras, et vältida ummikseisu), et neid ei eemaldataks
+    -- kontrolli ajal.
+    PERFORM 1 FROM game_photo WHERE game_id = NEW.game_id ORDER BY game_photo_id FOR SHARE;
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Mängul puudub pilt'
@@ -95,6 +96,7 @@ BEGIN
     FROM game_unit
     WHERE game_id = NEW.game_id
       AND game_unit_status_code = 'ACTIVE'
+    ORDER BY game_unit_id
     FOR SHARE;
 
     IF NOT FOUND THEN
@@ -134,8 +136,9 @@ DECLARE
     v_booking_id booking.booking_id%TYPE;
 BEGIN
     -- Lukustame mängu eksemplarid, et samaaegne tehing ei saaks neid kontrolli ajal broneerida
-    -- (broneeringu esitamine lukustab samuti eksemplari read).
-    PERFORM 1 FROM game_unit WHERE game_id = NEW.game_id FOR UPDATE;
+    -- (broneeringu esitamine lukustab samuti eksemplari read). Lukustame id järjekorras, et kaks
+    -- samaaegset tehingut ei lukustaks samu ridu erinevas järjekorras (ummikseis).
+    PERFORM 1 FROM game_unit WHERE game_id = NEW.game_id ORDER BY game_unit_id FOR UPDATE;
 
     -- Lukustame kõigi ühendatud tabelite read (broneering ja selle rida), et broneeringu seisundit
     -- ega rea eksemplari ei muudetaks kontrolli ajal. SELECT INTO võtab järjestuse esimese rea, seega
@@ -217,6 +220,7 @@ SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_game_id game.game_id%TYPE;
+    v_is_closed BOOLEAN;
 BEGIN
     IF TG_OP = 'DELETE' THEN
         v_game_id := OLD.game_id;
@@ -224,22 +228,18 @@ BEGIN
         v_game_id := NEW.game_id;
     END IF;
 
-    -- Lukustame mängu rea(d), et mängu ei lõpetataks samaaegselt kontrolli ajal
-    -- (lõpetamine muudab sama rida ja jääb seetõttu ootama).
-    PERFORM 1
-    FROM game
-    WHERE game_id = v_game_id
-       OR (TG_OP = 'UPDATE' AND game_id = OLD.game_id)
-    FOR SHARE;
-
-    PERFORM 1
-    FROM game
-    WHERE (game_id = v_game_id
-           OR (TG_OP = 'UPDATE' AND game_id = OLD.game_id))
-      AND game_status_code = 'CLOSED'
-    FOR SHARE;
-
-    IF FOUND THEN
+    -- Lukustame mängu rea(d) ühe päringuga id järjekorras, et mängu ei lõpetataks samaaegselt
+    -- kontrolli ajal (lõpetamine muudab sama rida ja jääb seetõttu ootama). Seisundit
+    -- kontrollitakse tsüklis, sest lukustatud ridade seisund ei saa enam muutuda.
+    FOR v_is_closed IN
+        SELECT game_status_code = 'CLOSED'
+        FROM game
+        WHERE game_id = v_game_id
+           OR (TG_OP = 'UPDATE' AND game_id = OLD.game_id)
+        ORDER BY game_id
+        FOR SHARE
+    LOOP
+        CONTINUE WHEN NOT v_is_closed;
         RAISE EXCEPTION 'Lõpetatud mängu andmeid ei saa muuta'
             USING ERRCODE = 'check_violation',
                   SCHEMA = TG_TABLE_SCHEMA,
@@ -247,7 +247,7 @@ BEGIN
                   CONSTRAINT = format('%s_closed_game', TG_TABLE_NAME),
                   DETAIL = format('Mäng %s (%s tabelis %s)', v_game_id, TG_OP, TG_TABLE_NAME),
                   HINT = 'Lõpetatud seisund on lõppseisund.';
-    END IF;
+    END LOOP;
 
     IF TG_OP = 'DELETE' THEN
         RETURN OLD;
@@ -360,7 +360,7 @@ BEGIN
     FROM role_assignment
     INNER JOIN app_user ON app_user.app_user_id = role_assignment.app_user_id
     WHERE role_assignment.app_user_id = NEW.updated_by_app_user_id
-      AND role_assignment.role_code = 'ADMIN'
+      AND role_assignment.user_role_code = 'ADMIN'
       AND app_user.app_user_status_code = 'ACTIVE'
       AND (TG_OP = 'UPDATE' OR NEW.created_by_app_user_id = NEW.updated_by_app_user_id)
     FOR SHARE;
@@ -460,7 +460,6 @@ BEGIN
               SCHEMA = TG_TABLE_SCHEMA,
               TABLE = TG_TABLE_NAME,
               CONSTRAINT = 'game_soft_delete_only',
-              DETAIL = format('Mäng %s on seisundis %s', OLD.game_id, OLD.game_status_code),
               HINT = 'Mäng kustutatakse pehmelt: muuda see lõpetatuks (f_end_game).';
 END;
 $$;
@@ -469,9 +468,10 @@ COMMENT ON FUNCTION f_trg_game_soft_delete_only() IS
 'Ärireegel: mängu kustutatakse ainult pehmelt, muutes selle lõpetatuks. Mängu rida koos piltide,
 siltide valikute ja eksemplaridega jääb alles.';
 
+-- Lausetaseme triger: keelab ka DELETE-lause, mis ei leia ühtki rida.
 CREATE TRIGGER trg_game_soft_delete_only
     BEFORE DELETE ON game
-    FOR EACH ROW
+    FOR EACH STATEMENT
     EXECUTE FUNCTION f_trg_game_soft_delete_only();
 
 COMMENT ON TRIGGER trg_game_soft_delete_only ON game IS
@@ -660,12 +660,12 @@ DECLARE
 BEGIN
     -- Lukustame halduri rollid, et kaks samaaegset tehingut ei saaks
     -- eemaldada kahte viimast haldurit korraga.
-    PERFORM 1 FROM role_assignment WHERE role_code = 'ADMIN' FOR UPDATE;
+    PERFORM 1 FROM role_assignment WHERE user_role_code = 'ADMIN' FOR UPDATE;
 
     PERFORM 1
     FROM role_assignment
     WHERE app_user_id = OLD.app_user_id
-      AND role_code = 'ADMIN'
+      AND user_role_code = 'ADMIN'
     FOR SHARE;
     v_is_admin := FOUND;
 
@@ -673,7 +673,7 @@ BEGIN
     PERFORM 1
     FROM role_assignment
     INNER JOIN app_user USING (app_user_id)
-    WHERE role_assignment.role_code = 'ADMIN'
+    WHERE role_assignment.user_role_code = 'ADMIN'
       AND app_user.app_user_status_code = 'ACTIVE'
       AND role_assignment.app_user_id <> OLD.app_user_id
     FOR SHARE;
@@ -702,7 +702,7 @@ haldurilt halduri rolli eemaldamist ning viimase aktiivse halduri blokeerimist v
 CREATE TRIGGER trg_role_assignment_last_active_admin
     BEFORE DELETE ON role_assignment
     FOR EACH ROW
-    WHEN (OLD.role_code = 'ADMIN')
+    WHEN (OLD.user_role_code = 'ADMIN')
     EXECUTE FUNCTION f_trg_last_active_admin();
 
 COMMENT ON TRIGGER trg_role_assignment_last_active_admin ON role_assignment IS

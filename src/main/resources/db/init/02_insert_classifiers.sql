@@ -13,7 +13,7 @@ INSERT INTO app_user_status (app_user_status_code, app_user_status_name, app_use
     ('BLOCKED',     'blokeeritud', 'Haldur on kasutaja blokeerinud'),
     ('CLOSED',      'suletud',     'Kasutaja on oma konto sulgenud');
 
-INSERT INTO user_role (role_code, user_role_name, user_role_description) VALUES
+INSERT INTO user_role (user_role_code, user_role_name, user_role_description) VALUES
     ('PLAYER', 'mängija', 'Saab mänge broneerida'),
     ('ADMIN',  'haldur',  'Haldab mänge, eksemplare, silte, broneeringuid ja kasutajaid');
 

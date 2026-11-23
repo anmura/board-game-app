@@ -130,13 +130,20 @@ class DatabaseInitializerTest {
     }
 
     @Test
-    void unitNoteIsUniquePerUnitAndTime() {
-        assertThatThrownBy(() -> jdbcTemplate.update("""
+    @Transactional
+    void unitGetsSeveralNotesInTheSameSecond() {
+        assertThat(jdbcTemplate.update("""
                 INSERT INTO game_unit_note (game_unit_id, game_unit_note_type_code, game_unit_note_description, created_at)
                 SELECT game_unit_id, game_unit_note_type_code, 'Kordus', created_at
                 FROM game_unit_note
-                LIMIT 1"""))
-                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23505"));
+                FETCH FIRST 1 ROW ONLY""")).isEqualTo(1);
+    }
+
+    @Test
+    void phoneNeedsDigits() {
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                "UPDATE app_user SET phone = '       ' WHERE email = 'liis.mets@gmail.com'"))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"));
     }
 
     @Test
@@ -319,6 +326,33 @@ class DatabaseInitializerTest {
         assertThat(drop.queryForObject(
                 "SELECT count(*) FROM pg_type WHERE typtype = 'd' AND typnamespace = 'public'::regnamespace",
                 Integer.class)).isZero();
+    }
+
+    @Test
+    void viewAndRoutineScriptsRunOnFreshDatabase() throws Exception {
+        jdbcTemplate.execute("CREATE DATABASE tools_check");
+        String url = postgres.getJdbcUrl("postgres", "tools_check");
+        initializer(url).initialize();
+        JdbcTemplate tools = new JdbcTemplate(new DriverManagerDataSource(url, "postgres", "postgres"));
+
+        // Test scripts: every statement runs, every view has rows, the routine tests change nothing
+        runSimple(url, Files.readString(Path.of("sql-tools/test_routines.sql")));
+        runSimple(url, Files.readString(Path.of("sql-tools/test_views.sql")));
+        assertThat(tools.queryForObject("SELECT count(*) FROM game WHERE game_code = 'GLOOM'", Integer.class)).isZero();
+        for (String view : tools.queryForList(
+                "SELECT table_name FROM information_schema.views WHERE table_schema = 'public'", String.class)) {
+            assertThat(tools.queryForObject("SELECT count(*) FROM " + view, Integer.class)).as(view).isPositive();
+        }
+
+        // Drop scripts remove every view and every operation function (trigger functions stay with the triggers)
+        runSimple(url, Files.readString(Path.of("sql-tools/drop_views.sql")));
+        runSimple(url, Files.readString(Path.of("sql-tools/drop_routines.sql")));
+        assertThat(tools.queryForList("SELECT viewname FROM pg_views WHERE schemaname = 'public'", String.class))
+                .isEmpty();
+        assertThat(tools.queryForList("""
+                SELECT proname FROM pg_proc
+                WHERE pronamespace = 'public'::regnamespace AND prorettype <> 'trigger'::regtype""", String.class))
+                .isEmpty();
     }
 
     private static void runSimple(String url, String sql) throws SQLException {

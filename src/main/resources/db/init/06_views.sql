@@ -166,7 +166,7 @@ SELECT app_user.app_user_id,
        concat_ws(' ', app_user.given_name, app_user.family_name) AS display_name
 FROM app_user
 INNER JOIN role_assignment ON role_assignment.app_user_id = app_user.app_user_id
-WHERE role_assignment.role_code = 'ADMIN'
+WHERE role_assignment.user_role_code = 'ADMIN'
   AND app_user.app_user_status_code = 'ACTIVE';
 
 COMMENT ON VIEW admin_user IS

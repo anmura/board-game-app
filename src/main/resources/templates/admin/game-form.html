@@ -4,7 +4,7 @@
 <body>
 <header th:replace="~{fragments :: adminHeader('games')}"></header>
 
-<main class="main narrow" th:with="edit=${game != null}">
+<main class="main narrow" th:with="edit=${game != null}, failed=${activationFailed != null and game != null}">
     <nav class="crumbs" th:attr="aria-label=#{crumbs.label}">
         <a th:href="@{/admin/games}" th:text="#{games.title}">Games</a> <span aria-hidden="true">/</span>
         <th:block th:if="${edit}">
@@ -38,7 +38,7 @@
 
     <th:block th:replace="~{fragments :: flash}"></th:block>
 
-    <div th:if="${activationFailed != null and edit}" class="note bad" role="alert">
+    <div th:if="${failed}" class="note bad" role="alert">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FF9AA4" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v6M12 16.5v.5"></path></svg>
         <span>
             <span th:text="#{activation.failed}">Changes are saved, but the game cannot be activated yet:</span>
@@ -90,7 +90,7 @@
         </section>
     </form>
 
-    <section class="card" id="photos" aria-labelledby="ph-h">
+    <section class="card" id="photos" aria-labelledby="ph-h" th:classappend="${failed and game.photoCount == 0} ? err">
         <div class="head" style="align-items: center"><h2 id="ph-h" th:text="#{form.photos}">Photos</h2>
             <span class="muted" style="font-size: 14px" th:text="#{form.coverHint}">The first photo is the catalog cover</span></div>
 
@@ -148,11 +148,11 @@
     </section>
 
     <section class="card" aria-labelledby="tg-h">
-        <h2 id="tg-h" th:text="#{form.tags}">Tags</h2>
+        <div class="head" style="align-items: center"><h2 id="tg-h" th:text="#{form.tags}">Tags</h2>
+            <span class="muted" style="font-size: 14px" th:text="#{tag.requiredHint}">* required for activation</span></div>
         <p th:if="${#fields.hasErrors('${gameForm.tagOptions}')}" class="ferr" role="alert" th:errors="${gameForm.tagOptions}">Error</p>
-        <fieldset th:each="t : ${tagGroups}" class="tags" th:classappend="${t.required()} ? req">
-            <legend class="k" th:text="${t.name()} + ' · ' + (${t.required()} ? #{tag.required} : #{tag.optional}) + ' · '
-                    + (${t.multiple()} ? #{tag.multiple} : #{tag.single})">Genre</legend>
+        <fieldset th:each="t : ${tagGroups}" class="tags" th:classappend="${failed and t.missing()} ? err">
+            <legend class="k" th:text="${t.name()} + (${t.required()} ? ' *' : '')">Genre *</legend>
             <div class="opts">
                 <label th:unless="${t.multiple()}" class="opt">
                     <input type="radio" form="game-form" th:name="'tagOptions[' + ${t.tagId()} + ']'" value=""
@@ -167,7 +167,7 @@
         </fieldset>
     </section>
 
-    <section class="card" aria-labelledby="un-h">
+    <section class="card" aria-labelledby="un-h" th:classappend="${failed and game.activeUnitCount == 0} ? err">
         <h2 id="un-h" th:text="#{game.units}">Units</h2>
         <p class="muted" th:text="${edit} ? #{form.unitsCount(${game.activeUnitCount}, ${game.unitCount})} : #{form.unitsLater}">
             Units can be added after the game is created.</p>

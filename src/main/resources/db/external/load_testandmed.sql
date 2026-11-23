@@ -45,7 +45,7 @@ WHERE lahteandmed.seisund = 1
 ON CONFLICT ((lower(email))) DO NOTHING;
 
 -- Kasutajakontod: igale laaditud isikule mängija roll (seos e-posti kaudu).
-INSERT INTO role_assignment (app_user_id, role_code)
+INSERT INTO role_assignment (app_user_id, user_role_code)
 SELECT app_user.app_user_id, 'PLAYER'
 FROM app_user
 WHERE lower(app_user.email) IN (SELECT lower(lahteandmed.email)
@@ -53,7 +53,7 @@ WHERE lower(app_user.email) IN (SELECT lower(lahteandmed.email)
                                 CROSS JOIN LATERAL jsonb_to_recordset(isik_sisend.isik -> 'isikud')
                                     AS lahteandmed (email VARCHAR(254), seisund SMALLINT)
                                 WHERE lahteandmed.seisund = 1)
-ON CONFLICT (app_user_id, role_code) DO NOTHING;
+ON CONFLICT (app_user_id, user_role_code) DO NOTHING;
 
 COMMIT;
 

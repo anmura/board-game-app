@@ -86,7 +86,7 @@ BEGIN
                    'game.updated_by_app_user_id%%TYPE) TO %I', v_admin_role);
 
     EXECUTE format('GRANT EXECUTE ON FUNCTION '
-                   'f_is_app_user_authenticated(app_user.email%%TYPE, TEXT, role_assignment.role_code%%TYPE), '
+                   'f_is_app_user_authenticated(app_user.email%%TYPE, TEXT, role_assignment.user_role_code%%TYPE), '
                    'f_activate_game(game.game_id%%TYPE, game.updated_by_app_user_id%%TYPE), '
                    'f_deactivate_game(game.game_id%%TYPE, game.updated_by_app_user_id%%TYPE), '
                    'f_end_game(game.game_id%%TYPE, game.updated_by_app_user_id%%TYPE) TO %I', v_admin_role);

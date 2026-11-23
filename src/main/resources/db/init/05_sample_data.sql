@@ -31,11 +31,11 @@ VALUES ('ACTIVE', 'mari.tamm@lauamang.ee', 'Mari', 'Tamm', '+372 5123 4567',
         extensions.crypt('Parool123', extensions.gen_salt('bf', 12)), CURRENT_TIMESTAMP(0) - INTERVAL '2 days');
 
 -- Kõik kasutajad on mängijad; Mari ja Jaan on lisaks haldurid.
-INSERT INTO role_assignment (app_user_id, role_code)
+INSERT INTO role_assignment (app_user_id, user_role_code)
 SELECT app_user_id, 'PLAYER'
 FROM app_user;
 
-INSERT INTO role_assignment (app_user_id, role_code)
+INSERT INTO role_assignment (app_user_id, user_role_code)
 SELECT app_user_id, 'ADMIN'
 FROM app_user
 WHERE email IN ('mari.tamm@lauamang.ee', 'jaan.kask@lauamang.ee');
@@ -113,24 +113,25 @@ FROM (VALUES
     ) AS game_data (game_code, game_name, game_description, daily_price, release_year)
     CROSS JOIN (SELECT app_user_id FROM app_user WHERE email = 'mari.tamm@lauamang.ee') AS admin_user;
 
+-- Pildid: Brain Games OÜ e-poe (brain-games.ee) tootepildid. Põhimängu puudumisel on RISK-il ja TFM-il
+-- sama sarja teise väljaande pilt.
 INSERT INTO game_photo (game_id, image_url, caption, sort_order)
 SELECT game.game_id, photo_data.image_url, photo_data.caption, photo_data.sort_order
-FROM (VALUES ('CATAN', 'https://pildid.lauamang.ee/catan-karp.jpg', 'Karp', 1),
-             ('CATAN', 'https://pildid.lauamang.ee/catan-laud.jpg', 'Mängulaud', 2),
-             ('CARC', 'https://pildid.lauamang.ee/carcassonne.jpg', 'Karp', 1),
-             ('TTR-EU', 'https://pildid.lauamang.ee/ttr-euroopa.jpg', 'Karp', 1),
-             ('DIXIT', 'https://pildid.lauamang.ee/dixit.jpg', 'Karp', 1),
-             ('DIXIT', 'https://pildid.lauamang.ee/dixit-kaardid.jpg', 'Kaardid', 2),
-             ('CODENAMES', 'https://pildid.lauamang.ee/koodnimed.jpg', 'Karp', 1),
-             ('PANDEMIC', 'https://pildid.lauamang.ee/pandeemia.jpg', 'Karp', 1),
-             ('7WONDERS', 'https://pildid.lauamang.ee/7-maailmaimet.jpg', 'Karp', 1),
-             ('AZUL', 'https://pildid.lauamang.ee/azul.jpg', 'Karp', 1),
-             ('AZUL', 'https://pildid.lauamang.ee/azul-plaadid.jpg', 'Plaadid', 2),
-             ('ALIAS', 'https://pildid.lauamang.ee/alias.jpg', 'Karp', 1),
-             ('MONOPOLY', 'https://pildid.lauamang.ee/monopol.jpg', 'Karp', 1),
-             ('RISK', 'https://pildid.lauamang.ee/risk.jpg', 'Karp', 1),
-             ('TFM', 'https://pildid.lauamang.ee/tfm.jpg', 'Karp',
-              1)) AS photo_data (game_code, image_url, caption, sort_order)
+FROM (VALUES ('CATAN', 'https://cdn.shopify.com/s/files/1/0619/5721/0332/files/catan-catan-5-6-mangija-mangulaiend-2025_67538860.webp?v=1783743214', 'Karp', 1),
+             ('CATAN', 'https://cdn.shopify.com/s/files/1/0619/5721/0332/files/catan-2025-2.webp?v=1781696809', 'Mängulaud', 2),
+             ('CARC', 'https://cdn.shopify.com/s/files/1/0619/5721/0332/files/carcassonne.webp?v=1781770741', 'Karp', 1),
+             ('TTR-EU', 'https://cdn.shopify.com/s/files/1/0619/5721/0332/files/ticket-to-ride-europe.webp?v=1781768522', 'Karp', 1),
+             ('DIXIT', 'https://cdn.shopify.com/s/files/1/0619/5721/0332/files/Dixit_9c2a96ba-06f3-4413-adfc-832fe3316562.webp?v=1793631296', 'Karp', 1),
+             ('CODENAMES', 'https://cdn.shopify.com/s/files/1/0619/5721/0332/files/codenames-ee.webp?v=1781770432', 'Karp', 1),
+             ('PANDEMIC', 'https://cdn.shopify.com/s/files/1/0619/5721/0332/files/Pandemic_74c1b9e5-3921-487b-816e-01b37004be59.webp?v=1792793014', 'Karp', 1),
+             ('7WONDERS', 'https://cdn.shopify.com/s/files/1/0619/5721/0332/files/7-wonders-ee.webp?v=1781771743', 'Karp', 1),
+             ('AZUL', 'https://cdn.shopify.com/s/files/1/0619/5721/0332/files/azul.webp?v=1781770995', 'Karp', 1),
+             ('AZUL', 'https://cdn.shopify.com/s/files/1/0619/5721/0332/files/azul-2.webp?v=1781770997', 'Plaadid', 2),
+             ('ALIAS', 'https://cdn.shopify.com/s/files/1/0619/5721/0332/files/Alias.webp?v=1781715124', 'Karp', 1),
+             ('MONOPOLY', 'https://cdn.shopify.com/s/files/1/0619/5721/0332/files/monopoly-classic.webp?v=1781787461', 'Karp', 1),
+             ('RISK', 'https://cdn.shopify.com/s/files/1/0619/5721/0332/files/risk-stranger-things.webp?v=1781749029', 'Karp', 1),
+             ('TFM', 'https://cdn.shopify.com/s/files/1/0619/5721/0332/files/terraforming-mars-the-dice-game.webp?v=1781785099', 'Karp', 1)
+         ) AS photo_data (game_code, image_url, caption, sort_order)
          INNER JOIN game ON game.game_code = photo_data.game_code;
 
 -- Mängude sildi valikud (mängijate arv on vahemik, seega mitu valikut).
@@ -268,7 +269,9 @@ SELECT game.game_id,
        unit_data.condition_note,
        CURRENT_TIMESTAMP(0) - INTERVAL '65 days', CURRENT_TIMESTAMP (0) - INTERVAL '65 days'
 FROM (VALUES
-    ('CATAN', 'CATAN-001', 'ACTIVE', NULL), ('CATAN', 'CATAN-002', 'ACTIVE', NULL), ('CATAN', 'CATAN-003', 'INACTIVE', 'Puudub üks tee tükk, ootab asendust'), ('CARC', 'CARC-001', 'ACTIVE', NULL), ('TTR-EU', 'TTR-EU-001', 'ACTIVE', NULL), ('TTR-EU', 'TTR-EU-002', 'ACTIVE', NULL), ('DIXIT', 'DIXIT-001', 'ACTIVE', 'Karbi nurk veidi kulunud'), ('CODENAMES', 'CODENAMES-001', 'ACTIVE', NULL), ('PANDEMIC', 'PANDEMIC-001', 'ACTIVE', NULL), ('7WONDERS', '7WONDERS-001', 'ACTIVE', NULL), ('AZUL', 'AZUL-001', 'ACTIVE', NULL), ('AZUL', 'AZUL-002', 'ACTIVE', NULL), ('ALIAS', 'ALIAS-001', 'ACTIVE', NULL), ('MONOPOLY', 'MONOPOLY-001', 'ACTIVE', NULL), ('RISK', 'RISK-001', 'ACTIVE', 'Mängulaud rikutud, maha kantud')
+    ('CATAN', 'CATAN-001', 'ACTIVE', NULL), ('CATAN', 'CATAN-002', 'ACTIVE', NULL), ('CATAN', 'CATAN-003', 'INACTIVE', 'Puudub üks tee tükk, ootab asendust'), ('CARC', 'CARC-001', 'ACTIVE', NULL), ('TTR-EU', 'TTR-EU-001', 'ACTIVE', NULL), ('TTR-EU', 'TTR-EU-002', 'ACTIVE', NULL), ('DIXIT', 'DIXIT-001', 'ACTIVE', 'Karbi nurk veidi kulunud'), ('CODENAMES', 'CODENAMES-001', 'ACTIVE', NULL), ('PANDEMIC', 'PANDEMIC-001', 'ACTIVE', NULL), ('7WONDERS', '7WONDERS-001', 'ACTIVE', NULL), ('AZUL', 'AZUL-001', 'ACTIVE', NULL), ('AZUL', 'AZUL-002', 'ACTIVE', NULL), ('ALIAS', 'ALIAS-001', 'ACTIVE', NULL), ('MONOPOLY', 'MONOPOLY-001', 'ACTIVE', NULL), ('RISK', 'RISK-001', 'ACTIVE', 'Mängulaud rikutud, maha kantud'),
+    -- Ootel mängu eksemplar: pärast siltide ja pildi lisamist saab mängu aktiveerida.
+    ('WINGSPAN', 'WINGSPAN-001', 'ACTIVE', NULL)
     ) AS unit_data (game_code, inventory_number, status_code, condition_note)
     INNER JOIN game
 ON game.game_code = unit_data.game_code;

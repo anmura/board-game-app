@@ -118,7 +118,7 @@ class AdminGamePagesTest {
 
         mvc.perform(get(editLocation).with(admin()).flashAttr("activationFailed", true))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("mängu ei saa veel aktiveerida")))
+                .andExpect(content().string(containsString("Mustand on salvestatud (seisund „Ootel“)")))
                 .andExpect(content().string(containsString("lisa vähemalt üks aktiivne eksemplar")));
         mvc.perform(get(location).with(admin()))
                 .andExpect(status().isOk())

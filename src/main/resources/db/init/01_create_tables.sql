@@ -83,15 +83,15 @@ CREATE TABLE app_user_status (
     app_user_status_name short_name,
     app_user_status_description not_empty_text,
     CONSTRAINT pk_app_user_status PRIMARY KEY (app_user_status_code)
-) WITH (fillfactor = 90);
+);
 CREATE UNIQUE INDEX ak_app_user_status_name ON app_user_status (lower(app_user_status_name));
 
 CREATE TABLE user_role (
-    role_code   code_text,
+    user_role_code   code_text,
     user_role_name short_name,
     user_role_description not_empty_text,
-    CONSTRAINT pk_user_role PRIMARY KEY (role_code)
-) WITH (fillfactor = 90);
+    CONSTRAINT pk_user_role PRIMARY KEY (user_role_code)
+);
 CREATE UNIQUE INDEX ak_user_role_name ON user_role (lower(user_role_name));
 
 CREATE TABLE game_status (
@@ -99,7 +99,7 @@ CREATE TABLE game_status (
     game_status_name short_name,
     game_status_description not_empty_text,
     CONSTRAINT pk_game_status PRIMARY KEY (game_status_code)
-) WITH (fillfactor = 90);
+);
 CREATE UNIQUE INDEX ak_game_status_name ON game_status (lower(game_status_name));
 
 CREATE TABLE tag_type (
@@ -107,7 +107,7 @@ CREATE TABLE tag_type (
     tag_type_name short_name,
     tag_type_description not_empty_text,
     CONSTRAINT pk_tag_type PRIMARY KEY (tag_type_code)
-) WITH (fillfactor = 90);
+);
 CREATE UNIQUE INDEX ak_tag_type_name ON tag_type (lower(tag_type_name));
 
 CREATE TABLE game_unit_status (
@@ -115,7 +115,7 @@ CREATE TABLE game_unit_status (
     game_unit_status_name short_name,
     game_unit_status_description not_empty_text,
     CONSTRAINT pk_game_unit_status PRIMARY KEY (game_unit_status_code)
-) WITH (fillfactor = 90);
+);
 CREATE UNIQUE INDEX ak_game_unit_status_name ON game_unit_status (lower(game_unit_status_name));
 
 CREATE TABLE game_unit_note_type (
@@ -123,7 +123,7 @@ CREATE TABLE game_unit_note_type (
     game_unit_note_type_name short_name,
     game_unit_note_type_description not_empty_text,
     CONSTRAINT pk_game_unit_note_type PRIMARY KEY (game_unit_note_type_code)
-) WITH (fillfactor = 90);
+);
 CREATE UNIQUE INDEX ak_game_unit_note_type_name ON game_unit_note_type (lower(game_unit_note_type_name));
 
 CREATE TABLE booking_status (
@@ -131,7 +131,7 @@ CREATE TABLE booking_status (
     booking_status_name short_name,
     booking_status_description not_empty_text,
     CONSTRAINT pk_booking_status PRIMARY KEY (booking_status_code)
-) WITH (fillfactor = 90);
+);
 CREATE UNIQUE INDEX ak_booking_status_name ON booking_status (lower(booking_status_name));
 
 -- ---------------------------------------------------------------------
@@ -156,7 +156,7 @@ CREATE TABLE app_user (
     CONSTRAINT chk_app_user_password_hash_bcrypt CHECK (
         password_hash ~* '^\$2[aby]\$(1[2-9]|2[0-9]|3[01])\$[./a-z0-9]{53}$'),
     -- Telefon: valikuline "+" ning vähemalt 7 numbrit või tühikut (ülempiir tuleb andmetüübist)
-    CONSTRAINT chk_app_user_phone_format CHECK (phone ~ '^\+?[0-9 ]{7,}$'),
+    CONSTRAINT chk_app_user_phone_format CHECK (phone ~ '^\+?[0-9][0-9 ]{5,}[0-9]$'),
     -- Kohalikus osas võib olla ka @ (jutumärkides), seega piiratakse ainult tühikuid.
     CONSTRAINT chk_app_user_email_format CHECK (email ~ '^[^[:space:]]+@[^[:space:]]+$'),
     -- Mõnel inimesel on ainult üks nimi; vähemalt üks nimeosa peab olema.
@@ -170,16 +170,16 @@ CREATE INDEX ix_app_user_app_user_status_code ON app_user (app_user_status_code)
 
 CREATE TABLE role_assignment (
     app_user_id INTEGER NOT NULL,
-    role_code   code_text,
-    CONSTRAINT pk_role_assignment PRIMARY KEY (app_user_id, role_code),
+    user_role_code   code_text,
+    CONSTRAINT pk_role_assignment PRIMARY KEY (app_user_id, user_role_code),
     -- Kasutajat kustutatakse ainult siis, kui ta pole e-posti kinnitanud (T7);
     -- koos temaga kustuvad tema rollid.
     CONSTRAINT fk_role_assignment_app_user FOREIGN KEY (app_user_id)
         REFERENCES app_user (app_user_id) ON DELETE CASCADE,
-    CONSTRAINT fk_role_assignment_user_role FOREIGN KEY (role_code)
-        REFERENCES user_role (role_code) ON UPDATE CASCADE
-) WITH (fillfactor = 90);
-CREATE INDEX ix_role_assignment_role_code ON role_assignment (role_code);
+    CONSTRAINT fk_role_assignment_user_role FOREIGN KEY (user_role_code)
+        REFERENCES user_role (user_role_code) ON UPDATE CASCADE
+);
+CREATE INDEX ix_role_assignment_user_role_code ON role_assignment (user_role_code);
 
 -- ---------------------------------------------------------------------
 -- Mängud ja sildid
@@ -322,7 +322,7 @@ CREATE TABLE booking (
         REFERENCES app_user (app_user_id),
     CONSTRAINT fk_booking_booking_status FOREIGN KEY (booking_status_code)
         REFERENCES booking_status (booking_status_code) ON UPDATE CASCADE,
-    CONSTRAINT chk_booking_rental_end_not_before_start CHECK (rental_end >= rental_start),
+    CONSTRAINT chk_booking_rental_end_not_before_rental_start CHECK (rental_end >= rental_start),
     CONSTRAINT chk_booking_submitted_at_not_before_created_at CHECK (submitted_at >= created_at),
     -- Sündmused toimuvad järjekorras: esitamine -> kinnitamine -> üleandmine -> tagastamine.
     -- Kuna 'infinity' >= 'infinity', ei saa hilisem sündmus toimuda enne varasemat.
@@ -363,7 +363,7 @@ CREATE TABLE booking_line (
     line_late_fee   money_amount,          -- arvutatakse tagastamisel
     CONSTRAINT pk_booking_line PRIMARY KEY (booking_line_id),
     -- Sama eksemplar on broneeringus ülimalt üks kord.
-    CONSTRAINT ak_booking_line_game_unit UNIQUE (booking_id, game_unit_id),
+    CONSTRAINT ak_booking_line_game_unit_id UNIQUE (booking_id, game_unit_id),
     CONSTRAINT fk_booking_line_booking FOREIGN KEY (booking_id)
         REFERENCES booking (booking_id) ON DELETE CASCADE,
     -- Et eksemplar on aktiivne (T34, T44), kontrollib triger trg_booking_line_game_unit_active.
@@ -382,8 +382,6 @@ CREATE TABLE game_unit_note (
     game_unit_note_description not_empty_text NOT NULL,
     created_at               record_time,
     CONSTRAINT pk_game_unit_note PRIMARY KEY (game_unit_note_id),
-    -- Eksemplari kohta saab samal hetkel (sekundi täpsusega) lisada ühe märkuse.
-    CONSTRAINT ak_game_unit_note_created_at UNIQUE (game_unit_id, created_at),
     CONSTRAINT fk_game_unit_note_game_unit FOREIGN KEY (game_unit_id)
         REFERENCES game_unit (game_unit_id),
     CONSTRAINT fk_game_unit_note_game_unit_note_type FOREIGN KEY (game_unit_note_type_code)
@@ -391,8 +389,9 @@ CREATE TABLE game_unit_note (
     -- Et rida puudutab sama eksemplari, kontrollib triger trg_game_unit_note_same_game_unit.
     CONSTRAINT fk_game_unit_note_booking_line FOREIGN KEY (booking_line_id)
         REFERENCES booking_line (booking_line_id)
-) WITH (fillfactor = 90);
+);
 
+CREATE INDEX ix_game_unit_note_game_unit_id ON game_unit_note (game_unit_id);
 CREATE INDEX ix_game_unit_note_game_unit_note_type_code ON game_unit_note (game_unit_note_type_code);
 CREATE INDEX ix_game_unit_note_booking_line_id ON game_unit_note (booking_line_id);
 
