@@ -275,6 +275,14 @@ LANGUAGE sql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 BEGIN ATOMIC
+    -- Lukustame sildi valikud (id järjekorras), et neid ei muudetaks mitteaktiivseks ega kustutataks,
+    -- kuni mängu valikuid muudetakse.
+    SELECT tag_option.tag_option_id
+    FROM tag_option
+    WHERE tag_option.tag_id = p_tag_id
+    ORDER BY tag_option.tag_option_id
+    FOR SHARE;
+
     DELETE FROM game_characteristic
     USING tag_option
     WHERE game_characteristic.game_id = p_game_id
@@ -288,6 +296,7 @@ BEGIN ATOMIC
     WHERE tag_option.tag_id = p_tag_id
       AND tag_option.tag_option_id = ANY (p_tag_option_ids)
       AND tag_option.is_active
+    FOR SHARE
     ON CONFLICT (game_id, tag_option_id) DO NOTHING;
 
     -- Viimasena: lõpetatud mängu või mitte-halduri korral katkestab triger kogu operatsiooni.

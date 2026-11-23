@@ -49,7 +49,7 @@
             <strong th:text="${game.releaseYear} ?: '—'">1995</strong></div>
         <div class="stat"><span class="k" th:text="#{game.units}">Units</span>
             <strong><span th:text="${game.activeUnitCount}">3</span>
-                <span class="of" th:text="#{view.unitsActiveOf(${game.unitCount})}">of 5 active</span></strong></div>
+                <span class="of" th:text="#{view.unitsActiveOf(${game.totalUnitCount})}">of 5 active</span></strong></div>
         <div class="stat"><span class="k" th:text="#{form.photos}">Photos</span>
             <strong th:text="${game.photoCount}">3</strong></div>
     </div>

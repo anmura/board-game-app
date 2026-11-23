@@ -83,7 +83,7 @@ CREATE TABLE app_user_status (
     app_user_status_name short_name,
     app_user_status_description not_empty_text,
     CONSTRAINT pk_app_user_status PRIMARY KEY (app_user_status_code)
-);
+) WITH (fillfactor = 90);
 CREATE UNIQUE INDEX ak_app_user_status_name ON app_user_status (lower(app_user_status_name));
 
 CREATE TABLE user_role (
@@ -91,7 +91,7 @@ CREATE TABLE user_role (
     user_role_name short_name,
     user_role_description not_empty_text,
     CONSTRAINT pk_user_role PRIMARY KEY (user_role_code)
-);
+) WITH (fillfactor = 90);
 CREATE UNIQUE INDEX ak_user_role_name ON user_role (lower(user_role_name));
 
 CREATE TABLE game_status (
@@ -99,7 +99,7 @@ CREATE TABLE game_status (
     game_status_name short_name,
     game_status_description not_empty_text,
     CONSTRAINT pk_game_status PRIMARY KEY (game_status_code)
-);
+) WITH (fillfactor = 90);
 CREATE UNIQUE INDEX ak_game_status_name ON game_status (lower(game_status_name));
 
 CREATE TABLE tag_type (
@@ -107,7 +107,7 @@ CREATE TABLE tag_type (
     tag_type_name short_name,
     tag_type_description not_empty_text,
     CONSTRAINT pk_tag_type PRIMARY KEY (tag_type_code)
-);
+) WITH (fillfactor = 90);
 CREATE UNIQUE INDEX ak_tag_type_name ON tag_type (lower(tag_type_name));
 
 CREATE TABLE game_unit_status (
@@ -115,7 +115,7 @@ CREATE TABLE game_unit_status (
     game_unit_status_name short_name,
     game_unit_status_description not_empty_text,
     CONSTRAINT pk_game_unit_status PRIMARY KEY (game_unit_status_code)
-);
+) WITH (fillfactor = 90);
 CREATE UNIQUE INDEX ak_game_unit_status_name ON game_unit_status (lower(game_unit_status_name));
 
 CREATE TABLE game_unit_note_type (
@@ -123,7 +123,7 @@ CREATE TABLE game_unit_note_type (
     game_unit_note_type_name short_name,
     game_unit_note_type_description not_empty_text,
     CONSTRAINT pk_game_unit_note_type PRIMARY KEY (game_unit_note_type_code)
-);
+) WITH (fillfactor = 90);
 CREATE UNIQUE INDEX ak_game_unit_note_type_name ON game_unit_note_type (lower(game_unit_note_type_name));
 
 CREATE TABLE booking_status (
@@ -131,7 +131,7 @@ CREATE TABLE booking_status (
     booking_status_name short_name,
     booking_status_description not_empty_text,
     CONSTRAINT pk_booking_status PRIMARY KEY (booking_status_code)
-);
+) WITH (fillfactor = 90);
 CREATE UNIQUE INDEX ak_booking_status_name ON booking_status (lower(booking_status_name));
 
 -- ---------------------------------------------------------------------
@@ -178,7 +178,7 @@ CREATE TABLE role_assignment (
         REFERENCES app_user (app_user_id) ON DELETE CASCADE,
     CONSTRAINT fk_role_assignment_user_role FOREIGN KEY (user_role_code)
         REFERENCES user_role (user_role_code) ON UPDATE CASCADE
-);
+) WITH (fillfactor = 90);
 CREATE INDEX ix_role_assignment_user_role_code ON role_assignment (user_role_code);
 
 -- ---------------------------------------------------------------------
@@ -382,6 +382,8 @@ CREATE TABLE game_unit_note (
     game_unit_note_description not_empty_text NOT NULL,
     created_at               record_time,
     CONSTRAINT pk_game_unit_note PRIMARY KEY (game_unit_note_id),
+    -- Eksemplari kohta saab samal hetkel (sekundi täpsusega) lisada ühe märkuse.
+    CONSTRAINT ak_game_unit_note_created_at UNIQUE (game_unit_id, created_at),
     CONSTRAINT fk_game_unit_note_game_unit FOREIGN KEY (game_unit_id)
         REFERENCES game_unit (game_unit_id),
     CONSTRAINT fk_game_unit_note_game_unit_note_type FOREIGN KEY (game_unit_note_type_code)
@@ -389,9 +391,8 @@ CREATE TABLE game_unit_note (
     -- Et rida puudutab sama eksemplari, kontrollib triger trg_game_unit_note_same_game_unit.
     CONSTRAINT fk_game_unit_note_booking_line FOREIGN KEY (booking_line_id)
         REFERENCES booking_line (booking_line_id)
-);
+) WITH (fillfactor = 90);
 
-CREATE INDEX ix_game_unit_note_game_unit_id ON game_unit_note (game_unit_id);
 CREATE INDEX ix_game_unit_note_game_unit_note_type_code ON game_unit_note (game_unit_note_type_code);
 CREATE INDEX ix_game_unit_note_booking_line_id ON game_unit_note (booking_line_id);
 

@@ -193,7 +193,7 @@ SELECT game.game_id,
         ORDER BY game_photo.sort_order
         FETCH FIRST 1 ROW ONLY) AS cover_image_url,
        (SELECT count(*) FROM game_photo WHERE game_photo.game_id = game.game_id) AS photo_count,
-       (SELECT count(*) FROM game_unit WHERE game_unit.game_id = game.game_id) AS unit_count,
+       (SELECT count(*) FROM game_unit WHERE game_unit.game_id = game.game_id) AS total_unit_count,
        (SELECT count(*)
         FROM game_unit
         WHERE game_unit.game_id = game.game_id

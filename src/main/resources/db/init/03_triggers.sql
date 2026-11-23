@@ -239,14 +239,15 @@ BEGIN
         ORDER BY game_id
         FOR SHARE
     LOOP
-        CONTINUE WHEN NOT v_is_closed;
-        RAISE EXCEPTION 'Lõpetatud mängu andmeid ei saa muuta'
-            USING ERRCODE = 'check_violation',
-                  SCHEMA = TG_TABLE_SCHEMA,
-                  TABLE = TG_TABLE_NAME,
-                  CONSTRAINT = format('%s_closed_game', TG_TABLE_NAME),
-                  DETAIL = format('Mäng %s (%s tabelis %s)', v_game_id, TG_OP, TG_TABLE_NAME),
-                  HINT = 'Lõpetatud seisund on lõppseisund.';
+        IF v_is_closed THEN
+            RAISE EXCEPTION 'Lõpetatud mängu andmeid ei saa muuta'
+                USING ERRCODE = 'check_violation',
+                      SCHEMA = TG_TABLE_SCHEMA,
+                      TABLE = TG_TABLE_NAME,
+                      CONSTRAINT = format('%s_closed_game', TG_TABLE_NAME),
+                      DETAIL = format('Mäng %s (%s tabelis %s)', v_game_id, TG_OP, TG_TABLE_NAME),
+                      HINT = 'Lõpetatud seisund on lõppseisund.';
+        END IF;
     END LOOP;
 
     IF TG_OP = 'DELETE' THEN
@@ -462,6 +463,8 @@ BEGIN
               CONSTRAINT = 'game_soft_delete_only',
               DETAIL = format('%s-lause tabelis %s', TG_OP, TG_TABLE_NAME),
               HINT = 'Mäng kustutatakse pehmelt: muuda see lõpetatuks (f_end_game).';
+    -- Lausetaseme trigeri tagastusväärtust ei kasutata.
+    RETURN NULL;
 END;
 $$;
 

@@ -23,7 +23,7 @@ public record AdminGame(
         String updatedByEmail,
         String coverImageUrl,
         long photoCount,
-        long unitCount,
+        long totalUnitCount,
         long activeUnitCount,
         long missingRequiredTagCount) {
 

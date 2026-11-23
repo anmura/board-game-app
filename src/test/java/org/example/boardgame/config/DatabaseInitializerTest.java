@@ -130,13 +130,13 @@ class DatabaseInitializerTest {
     }
 
     @Test
-    @Transactional
-    void unitGetsSeveralNotesInTheSameSecond() {
-        assertThat(jdbcTemplate.update("""
+    void unitNoteIsUniquePerUnitAndTime() {
+        assertThatThrownBy(() -> jdbcTemplate.update("""
                 INSERT INTO game_unit_note (game_unit_id, game_unit_note_type_code, game_unit_note_description, created_at)
                 SELECT game_unit_id, game_unit_note_type_code, 'Kordus', created_at
                 FROM game_unit_note
-                FETCH FIRST 1 ROW ONLY""")).isEqualTo(1);
+                FETCH FIRST 1 ROW ONLY"""))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23505"));
     }
 
     @Test
