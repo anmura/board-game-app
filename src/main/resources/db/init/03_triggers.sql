@@ -460,6 +460,7 @@ BEGIN
               SCHEMA = TG_TABLE_SCHEMA,
               TABLE = TG_TABLE_NAME,
               CONSTRAINT = 'game_soft_delete_only',
+              DETAIL = format('%s-lause tabelis %s', TG_OP, TG_TABLE_NAME),
               HINT = 'Mäng kustutatakse pehmelt: muuda see lõpetatuks (f_end_game).';
 END;
 $$;
