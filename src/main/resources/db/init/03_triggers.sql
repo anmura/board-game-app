@@ -53,8 +53,6 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    -- Lukustame mängu pildid (id järjekorras, et vältida ummikseisu), et neid ei eemaldataks
-    -- kontrolli ajal.
     PERFORM 1 FROM game_photo WHERE game_id = NEW.game_id ORDER BY game_photo_id FOR SHARE;
 
     IF NOT FOUND THEN
@@ -72,7 +70,8 @@ $$;
 
 COMMENT ON FUNCTION f_trg_game_activation_photo() IS
 'Ärireegel: aktiivseks saab muuta ainult mängu, millel on vähemalt üks pilt, sest kataloogis
-näidatakse mängu pildiga. Muul juhul katkestab andmemuudatuse.';
+näidatakse mängu pildiga. Muul juhul katkestab andmemuudatuse. Kontrolli ajal lukustatakse mängu
+pildid (id järjekorras), et neid samaaegselt ei eemaldataks.';
 
 CREATE TRIGGER trg_game_activation_photo
     BEFORE UPDATE OF game_status_code ON game
@@ -91,7 +90,6 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    -- Lukustame mängu aktiivsed eksemplarid, et neid ei muudetaks kontrolli ajal.
     PERFORM 1
     FROM game_unit
     WHERE game_id = NEW.game_id
@@ -114,7 +112,8 @@ $$;
 
 COMMENT ON FUNCTION f_trg_game_activation_active_unit() IS
 'Ärireegel: aktiivseks saab muuta ainult mängu, millel on vähemalt üks aktiivne eksemplar, sest
-broneeritakse eksemplare. Muul juhul katkestab andmemuudatuse.';
+broneeritakse eksemplare. Muul juhul katkestab andmemuudatuse. Kontrolli ajal lukustatakse mängu
+aktiivsed eksemplarid (id järjekorras), et neid samaaegselt ei muudetaks.';
 
 CREATE TRIGGER trg_game_activation_active_unit
     BEFORE UPDATE OF game_status_code ON game
@@ -135,14 +134,8 @@ AS $$
 DECLARE
     v_booking_id booking.booking_id%TYPE;
 BEGIN
-    -- Lukustame mängu eksemplarid, et samaaegne tehing ei saaks neid kontrolli ajal broneerida
-    -- (broneeringu esitamine lukustab samuti eksemplari read). Lukustame id järjekorras, et kaks
-    -- samaaegset tehingut ei lukustaks samu ridu erinevas järjekorras (ummikseis).
     PERFORM 1 FROM game_unit WHERE game_id = NEW.game_id ORDER BY game_unit_id FOR UPDATE;
 
-    -- Lukustame kõigi ühendatud tabelite read (broneering ja selle rida), et broneeringu seisundit
-    -- ega rea eksemplari ei muudetaks kontrolli ajal. SELECT INTO võtab järjestuse esimese rea, seega
-    -- veateates näidatakse varaseima algusega broneeringut, kuid lukustatakse kõik leitud read.
     SELECT booking.booking_id
     INTO v_booking_id
     FROM game_unit
@@ -170,7 +163,10 @@ $$;
 COMMENT ON FUNCTION f_trg_game_no_future_bookings() IS
 'Ärireegel: mängu ei saa muuta mitteaktiivseks ega lõpetada (pehmelt kustutada), kui mängu
 eksemplaridel on esitatud või kinnitatud broneeringuid, mille rendiperiood algab täna või hiljem.
-Haldur peab need broneeringud enne tühistama. Muul juhul katkestab andmemuudatuse.';
+Haldur peab need broneeringud enne tühistama. Muul juhul katkestab andmemuudatuse. Kontrolli ajal
+lukustatakse mängu eksemplarid id järjekorras (FOR UPDATE), et samaaegne tehing ei saaks neid
+broneerida ega tekiks ummikseisu, ning leitud broneeringud ja nende read (FOR SHARE), et nende
+seisundit ei muudetaks. Veateates näidatakse varaseima algusega broneeringut.';
 
 CREATE TRIGGER trg_game_no_future_bookings
     BEFORE UPDATE OF game_status_code ON game
@@ -228,9 +224,6 @@ BEGIN
         v_game_id := NEW.game_id;
     END IF;
 
-    -- Lukustame mängu rea(d) ühe päringuga id järjekorras, et mängu ei lõpetataks samaaegselt
-    -- kontrolli ajal (lõpetamine muudab sama rida ja jääb seetõttu ootama). Seisundit
-    -- kontrollitakse tsüklis, sest lukustatud ridade seisund ei saa enam muutuda.
     FOR v_is_closed IN
         SELECT game_status_code = 'CLOSED'
         FROM game
@@ -260,7 +253,8 @@ $$;
 COMMENT ON FUNCTION f_trg_game_part_of_closed_game() IS
 'Ärireegel: lõpetatud mängu pilte ja sildi valikuid ei saa lisada ega muuta (pilte ka mitte
 eemaldada). Sildi valikute eemaldamine on lubatud, sest mitteaktiivse sildi kustutamisel kustuvad ka
-mängudele määratud valikud.';
+mängudele määratud valikud. Mängu rida (muutmisel ka endise mängu rida) lukustatakse ühe päringuga
+id järjekorras (FOR SHARE), et mängu ei lõpetataks samaaegselt kontrolli ajal.';
 
 CREATE TRIGGER trg_game_photo_closed_game
     BEFORE INSERT OR UPDATE OR DELETE ON game_photo
@@ -356,7 +350,6 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    -- Lukustame halduri rolli ja kasutaja rea, et neid ei eemaldataks ega blokeeritaks kontrolli ajal.
     PERFORM 1
     FROM role_assignment
     INNER JOIN app_user ON app_user.app_user_id = role_assignment.app_user_id
@@ -382,7 +375,8 @@ $$;
 
 COMMENT ON FUNCTION f_trg_game_editor_admin() IS
 'Ärireegel: mängu registreerib ja muudab aktiivne haldur. Registreerimisel on registreerija ja muutja
-sama haldur; muutmisel kontrollitakse uut muutjat.';
+sama haldur; muutmisel kontrollitakse uut muutjat. Kontrolli ajal lukustatakse halduri rolli ja
+kasutaja read, et neid samaaegselt ei eemaldataks ega blokeeritaks.';
 
 CREATE TRIGGER trg_game_editor_admin
     BEFORE INSERT OR UPDATE OF created_by_app_user_id, updated_by_app_user_id ON game
@@ -399,15 +393,12 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    -- Lukustame mängu valikud, et neid ei muudetaks kontrolli ajal.
     PERFORM 1
     FROM game_characteristic
     INNER JOIN tag_option ON tag_option.tag_option_id = game_characteristic.tag_option_id
     WHERE game_characteristic.game_id = NEW.game_id
     FOR SHARE;
 
-    -- Kohustuslik aktiivne silt, millel pole mängule määratud aktiivset valikut. Lukustame sildi,
-    -- et selle aktiivsust ei muudetaks kontrolli ajal.
     PERFORM 1
     FROM tag
     WHERE tag.is_required
@@ -437,7 +428,8 @@ $$;
 
 COMMENT ON FUNCTION f_trg_game_activation_required_tags() IS
 'Ärireegel: aktiivseks saab muuta ainult mängu, millele on määratud kõigi aktiivsete kohustuslike
-siltide aktiivne valik. Muul juhul katkestab andmemuudatuse.';
+siltide aktiivne valik. Muul juhul katkestab andmemuudatuse. Kontrolli ajal lukustatakse mängu sildi
+valikud ja kohustuslikud sildid, et neid samaaegselt ei muudetaks.';
 
 CREATE TRIGGER trg_game_activation_required_tags
     BEFORE UPDATE OF game_status_code ON game
@@ -463,14 +455,14 @@ BEGIN
               CONSTRAINT = 'game_soft_delete_only',
               DETAIL = format('%s-lause tabelis %s', TG_OP, TG_TABLE_NAME),
               HINT = 'Mäng kustutatakse pehmelt: muuda see lõpetatuks (f_end_game).';
-    -- Lausetaseme trigeri tagastusväärtust ei kasutata.
     RETURN NULL;
 END;
 $$;
 
 COMMENT ON FUNCTION f_trg_game_soft_delete_only() IS
 'Ärireegel: mängu kustutatakse ainult pehmelt, muutes selle lõpetatuks. Mängu rida koos piltide,
-siltide valikute ja eksemplaridega jääb alles.';
+siltide valikute ja eksemplaridega jääb alles. Lausetaseme trigeri funktsioon, mille
+tagastusväärtust (NULL) ei kasutata.';
 
 -- Lausetaseme triger: keelab ka DELETE-lause, mis ei leia ühtki rida.
 CREATE TRIGGER trg_game_soft_delete_only
@@ -857,7 +849,6 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    -- Lukustame valiku ja sildi, et neid ei muudetaks kontrolli ajal mitteaktiivseks.
     PERFORM 1
     FROM tag_option
     INNER JOIN tag ON tag.tag_id = tag_option.tag_id
@@ -881,7 +872,8 @@ $$;
 
 COMMENT ON FUNCTION f_trg_game_characteristic_active_option() IS
 'Ärireegel: mängule saab määrata ainult aktiivse valiku, mille silt on aktiivne (mitteaktiivne =
-pehmelt kustutatud). Muul juhul katkestab andmemuudatuse.';
+pehmelt kustutatud). Muul juhul katkestab andmemuudatuse. Kontrolli ajal lukustatakse valik ja selle
+silt, et neid samaaegselt mitteaktiivseks ei muudetaks.';
 
 CREATE TRIGGER trg_game_characteristic_active_option
     BEFORE INSERT OR UPDATE OF game_id, tag_option_id ON game_characteristic
@@ -898,7 +890,6 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    -- Lukustame mängu rea, et samaaegsed lisamised ei mööduks kontrollist.
     PERFORM 1 FROM game WHERE game_id = NEW.game_id FOR UPDATE;
 
     PERFORM 1

@@ -169,7 +169,7 @@
 
     <section class="card" aria-labelledby="un-h" th:classappend="${failed and game.activeUnitCount == 0} ? err">
         <h2 id="un-h" th:text="#{game.units}">Units</h2>
-        <p class="muted" th:text="${edit} ? #{form.unitsCount(${game.activeUnitCount}, ${game.unitCount})} : #{form.unitsLater}">
+        <p class="muted" th:text="${edit} ? #{form.unitsCount(${game.activeUnitCount}, ${game.totalUnitCount})} : #{form.unitsLater}">
             Units can be added after the game is created.</p>
     </section>
 

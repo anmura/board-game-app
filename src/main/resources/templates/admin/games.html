@@ -63,7 +63,7 @@
                 </td>
                 <td><span th:replace="~{fragments :: status(${g.gameStatusCode})}"></span></td>
                 <td class="num" style="font-weight: 800" th:text="${#numbers.formatDecimal(g.dailyPrice, 1, 'DEFAULT', 2, 'DEFAULT')} + ' €'">3,00 €</td>
-                <td class="num" th:text="#{game.unitsOf(${g.activeUnitCount}, ${g.unitCount})}">3 of 5</td>
+                <td class="num" th:text="#{game.unitsOf(${g.activeUnitCount}, ${g.totalUnitCount})}">3 of 5</td>
                 <td th:if="${filter == 'FIX'}">
                     <span th:if="${g.missingRequiredTagCount == 0}" class="ok-text" th:text="#{game.tagsComplete}">Complete</span>
                     <span th:unless="${g.missingRequiredTagCount == 0}" class="warn-text"
