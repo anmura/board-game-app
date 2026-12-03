@@ -68,7 +68,8 @@ BEGIN
 
     EXECUTE format('GRANT SELECT ON catalog_game, catalog_game_tag, catalog_filter_option, '
                    'game_daily_availability, overdue_booking, game_missing_required_tag, '
-                   'admin_user, admin_game, admin_game_photo, admin_tag_option, admin_game_characteristic TO %I',
+                   'admin_user, admin_game, admin_game_photo, admin_tag_option, admin_game_characteristic, '
+                   'admin_game_unit TO %I',
                    v_admin_role);
 
     EXECUTE format('GRANT EXECUTE ON FUNCTION '
@@ -83,7 +84,9 @@ BEGIN
                    'game.updated_by_app_user_id%%TYPE), '
                    'f_set_game_photo_order(game_photo.game_id%%TYPE, INTEGER[], game.updated_by_app_user_id%%TYPE), '
                    'f_set_game_tag_options(game_characteristic.game_id%%TYPE, tag.tag_id%%TYPE, INTEGER[], '
-                   'game.updated_by_app_user_id%%TYPE) TO %I', v_admin_role);
+                   'game.updated_by_app_user_id%%TYPE), '
+                   'f_add_game_unit(game_unit.game_id%%TYPE, game_unit.inventory_number%%TYPE, '
+                   'game_unit.condition_note%%TYPE, game.updated_by_app_user_id%%TYPE) TO %I', v_admin_role);
 
     EXECUTE format('GRANT EXECUTE ON FUNCTION '
                    'f_is_app_user_authenticated(app_user.email%%TYPE, TEXT, role_assignment.user_role_code%%TYPE), '

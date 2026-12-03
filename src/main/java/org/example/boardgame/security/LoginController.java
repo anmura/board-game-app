@@ -1,4 +1,4 @@
-package org.example.boardgame.web;
+package org.example.boardgame.security;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Controller;

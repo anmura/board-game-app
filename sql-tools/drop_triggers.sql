@@ -23,6 +23,7 @@ DROP TRIGGER IF EXISTS trg_game_photo_closed_game ON game_photo;
 DROP TRIGGER IF EXISTS trg_game_characteristic_closed_game ON game_characteristic;
 DROP TRIGGER IF EXISTS trg_game_characteristic_active_option ON game_characteristic;
 DROP TRIGGER IF EXISTS trg_game_characteristic_single_choice ON game_characteristic;
+DROP TRIGGER IF EXISTS trg_game_characteristic_required_tag ON game_characteristic;
 DROP TRIGGER IF EXISTS trg_game_unit_closed_game ON game_unit;
 
 -- Trigeri funktsioonid
@@ -39,5 +40,6 @@ DROP FUNCTION IF EXISTS f_trg_game_soft_delete_only();
 DROP FUNCTION IF EXISTS f_trg_game_part_of_closed_game();
 DROP FUNCTION IF EXISTS f_trg_game_characteristic_active_option();
 DROP FUNCTION IF EXISTS f_trg_game_characteristic_single_choice();
+DROP FUNCTION IF EXISTS f_trg_game_characteristic_required_tag();
 
 COMMIT;

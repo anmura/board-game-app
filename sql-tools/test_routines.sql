@@ -91,6 +91,16 @@ SELECT f_activate_game(p_game_id := game_id,
 FROM admin_game WHERE game_code = '7WONDERS';
 SELECT game_code, game_status_name FROM admin_game WHERE game_code = '7WONDERS';
 
+-- OP12 Lisa mängule eksemplar: GLOOM saab aktiivse eksemplari.
+SELECT f_add_game_unit(p_game_id := game_id, p_inventory_number := 'GLOOM-001',
+                       p_condition_note := 'Uus, kile peal',
+                       p_app_user_id := (SELECT app_user_id FROM admin_user
+                                         WHERE email = 'mari.tamm@lauamang.ee')) AS game_unit_id
+FROM admin_game WHERE game_code = 'GLOOM';
+SELECT inventory_number, game_unit_status_name, condition_note FROM admin_game_unit
+WHERE game_id = (SELECT game_id FROM admin_game WHERE game_code = 'GLOOM');
+SELECT game_code, active_unit_count, total_unit_count FROM admin_game WHERE game_code = 'GLOOM';
+
 -- OP4 Kustuta (lõpeta) mäng: ootel mäng GLOOM on pärast seda lõpetatud.
 SELECT f_end_game(p_game_id := game_id,
                   p_updated_by_app_user_id := (SELECT app_user_id FROM admin_user

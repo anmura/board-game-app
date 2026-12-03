@@ -1,13 +1,13 @@
-package org.example.boardgame.admin.game;
+package org.example.boardgame.admin.game.repository;
+
+import org.example.boardgame.admin.game.dto.GameDetails;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -53,17 +53,26 @@ public class AdminGameRepository {
                 .list();
     }
 
-    public Optional<AdminGame> findById(int gameId) {
+    /** @throws GameNotFoundException when there is no such game */
+    public AdminGame getById(int gameId) {
         return jdbc.sql("SELECT * FROM admin_game WHERE game_id = ?")
                 .param(gameId)
                 .query(AdminGame.class)
-                .optional();
+                .optional()
+                .orElseThrow(GameNotFoundException::new);
     }
 
     public List<GameRows.Photo> findPhotos(int gameId) {
         return jdbc.sql("SELECT * FROM admin_game_photo WHERE game_id = ? ORDER BY sort_order")
                 .param(gameId)
                 .query(GameRows.Photo.class)
+                .list();
+    }
+
+    public List<GameRows.Unit> findUnits(int gameId) {
+        return jdbc.sql("SELECT * FROM admin_game_unit WHERE game_id = ? ORDER BY lower(inventory_number)")
+                .param(gameId)
+                .query(GameRows.Unit.class)
                 .list();
     }
 
@@ -82,60 +91,68 @@ public class AdminGameRepository {
                 .list();
     }
 
-    public int register(String code, String name, String description, BigDecimal dailyPrice, Integer releaseYear,
-                        int adminId) {
+    /** OP6: the new game is pending. */
+    public int register(GameDetails game, int adminId) {
         return jdbc.sql("SELECT f_register_game(?, ?, ?, ?, CAST(? AS SMALLINT), ?)")
-                .params(code, name, description, dailyPrice, releaseYear, adminId)
+                .params(game.code(), game.name(), game.description(), game.dailyPrice(), game.releaseYear(), adminId)
                 .query(Integer.class)
                 .single();
     }
 
     /** @return false when the game was changed after {@code updatedAt} (or no longer exists) */
-    public boolean update(int gameId, OffsetDateTime updatedAt, String code, String name, String description,
-                          BigDecimal dailyPrice, Integer releaseYear, int adminId) {
-        List<Integer> ids = jdbc.sql("SELECT f_update_game(?, ?, ?, ?, ?, ?, CAST(? AS SMALLINT), ?)")
-                .params(gameId, updatedAt, code, name, description, dailyPrice, releaseYear, adminId)
-                .query(Integer.class)
-                .list();
+    public boolean update(int gameId, OffsetDateTime updatedAt, GameDetails game, int adminId) {
+        List<Integer> ids = call("SELECT f_update_game(?, ?, ?, ?, ?, ?, CAST(? AS SMALLINT), ?)", gameId, updatedAt,
+                game.code(), game.name(), game.description(), game.dailyPrice(), game.releaseYear(), adminId);
         return !ids.isEmpty() && ids.get(0) != null;
     }
 
     /** OP2: the activation preconditions are checked by triggers, which raise an error when one fails. */
     public void activate(int gameId, int adminId) {
-        jdbc.sql("SELECT f_activate_game(?, ?)")
-                .params(gameId, adminId)
-                .query(Integer.class)
-                .list();
+        call("SELECT f_activate_game(?, ?)", gameId, adminId);
+    }
+
+    /** OP3: the preconditions (status, no future bookings) are checked by triggers. */
+    public void deactivate(int gameId, int adminId) {
+        call("SELECT f_deactivate_game(?, ?)", gameId, adminId);
+    }
+
+    /**
+     * Runs the deferred tag rule (an active game keeps an option of every required tag) now instead of
+     * at commit, so a violation reaches the form as an ordinary database error.
+     */
+    public void checkRequiredTags() {
+        jdbc.sql("SET CONSTRAINTS trg_game_characteristic_required_tag IMMEDIATE").update();
     }
 
     public void addPhoto(int gameId, String imageUrl, String caption, int sortOrder, int adminId) {
-        jdbc.sql("SELECT f_add_game_photo(?, ?, ?, CAST(? AS SMALLINT), ?)")
-                .params(gameId, imageUrl, caption, sortOrder, adminId)
-                .query(Integer.class)
-                .single();
+        call("SELECT f_add_game_photo(?, ?, ?, CAST(? AS SMALLINT), ?)", gameId, imageUrl, caption, sortOrder, adminId);
     }
 
     /** OP11: renumbers the game's photos 1, 2, 3 ... in the given order; the first is the cover. */
     public void setPhotoOrder(int gameId, List<Integer> photoIds, int adminId) {
-        String array = photoIds.stream().map(String::valueOf).collect(Collectors.joining(",", "{", "}"));
-        jdbc.sql("SELECT f_set_game_photo_order(?, CAST(? AS INTEGER[]), ?)")
-                .params(gameId, array, adminId)
-                .query(Integer.class)
-                .list();
+        call("SELECT f_set_game_photo_order(?, CAST(? AS INTEGER[]), ?)", gameId, toArray(photoIds), adminId);
+    }
+
+    /** OP12: the new unit is active, so it can be booked and lets the game be activated. */
+    public void addUnit(int gameId, String inventoryNumber, String conditionNote, int adminId) {
+        call("SELECT f_add_game_unit(?, ?, ?, ?)", gameId, inventoryNumber, conditionNote, adminId);
     }
 
     public void removePhoto(int gameId, int gamePhotoId, int adminId) {
-        jdbc.sql("SELECT f_remove_game_photo(?, ?, ?)")
-                .params(gamePhotoId, gameId, adminId)
-                .query(Integer.class)
-                .list();
+        call("SELECT f_remove_game_photo(?, ?, ?)", gamePhotoId, gameId, adminId);
     }
 
     public void setTagOptions(int gameId, int tagId, Collection<Integer> optionIds, int adminId) {
-        String array = optionIds.stream().map(String::valueOf).collect(Collectors.joining(",", "{", "}"));
-        jdbc.sql("SELECT f_set_game_tag_options(?, ?, CAST(? AS INTEGER[]), ?)")
-                .params(gameId, tagId, array, adminId)
-                .query(Integer.class)
-                .list();
+        call("SELECT f_set_game_tag_options(?, ?, CAST(? AS INTEGER[]), ?)", gameId, tagId, toArray(optionIds), adminId);
+    }
+
+    /** Calls an operation function; they all return the changed row's id (or nothing). */
+    private List<Integer> call(String sql, Object... params) {
+        return jdbc.sql(sql).params(params).query(Integer.class).list();
+    }
+
+    /** An INTEGER[] literal such as {3,1,2}. */
+    private static String toArray(Collection<Integer> ids) {
+        return ids.stream().map(String::valueOf).collect(Collectors.joining(",", "{", "}"));
     }
 }

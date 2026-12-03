@@ -357,6 +357,7 @@ BEGIN
       AND role_assignment.user_role_code = 'ADMIN'
       AND app_user.app_user_status_code = 'ACTIVE'
       AND (TG_OP = 'UPDATE' OR NEW.created_by_app_user_id = NEW.updated_by_app_user_id)
+    ORDER BY role_assignment.app_user_id, role_assignment.user_role_code
     FOR SHARE;
 
     IF NOT FOUND THEN
@@ -376,7 +377,7 @@ $$;
 COMMENT ON FUNCTION f_trg_game_editor_admin() IS
 'Ärireegel: mängu registreerib ja muudab aktiivne haldur. Registreerimisel on registreerija ja muutja
 sama haldur; muutmisel kontrollitakse uut muutjat. Kontrolli ajal lukustatakse halduri rolli ja
-kasutaja read, et neid samaaegselt ei eemaldataks ega blokeeritaks.';
+kasutaja read (võtme järjekorras), et neid samaaegselt ei eemaldataks ega blokeeritaks.';
 
 CREATE TRIGGER trg_game_editor_admin
     BEFORE INSERT OR UPDATE OF created_by_app_user_id, updated_by_app_user_id ON game
@@ -397,6 +398,7 @@ BEGIN
     FROM game_characteristic
     INNER JOIN tag_option ON tag_option.tag_option_id = game_characteristic.tag_option_id
     WHERE game_characteristic.game_id = NEW.game_id
+    ORDER BY game_characteristic.tag_option_id
     FOR SHARE;
 
     PERFORM 1
@@ -411,6 +413,7 @@ BEGIN
                         AND tag_option.is_active
                         AND game_characteristic.game_id = NEW.game_id
                       FOR SHARE)
+    ORDER BY tag.tag_id
     FOR SHARE;
 
     IF FOUND THEN
@@ -429,7 +432,7 @@ $$;
 COMMENT ON FUNCTION f_trg_game_activation_required_tags() IS
 'Ärireegel: aktiivseks saab muuta ainult mängu, millele on määratud kõigi aktiivsete kohustuslike
 siltide aktiivne valik. Muul juhul katkestab andmemuudatuse. Kontrolli ajal lukustatakse mängu sildi
-valikud ja kohustuslikud sildid, et neid samaaegselt ei muudetaks.';
+valikud ja kohustuslikud sildid id järjekorras, et neid samaaegselt ei muudetaks ega tekiks ummikseisu.';
 
 CREATE TRIGGER trg_game_activation_required_tags
     BEFORE UPDATE OF game_status_code ON game
@@ -903,6 +906,7 @@ BEGIN
        AND game_characteristic.game_id = NEW.game_id
     WHERE new_option.tag_option_id = NEW.tag_option_id
       AND tag.is_multiple_choice = FALSE
+    ORDER BY other_option.tag_option_id
     FOR SHARE;
 
     IF FOUND THEN
@@ -920,7 +924,8 @@ $$;
 
 COMMENT ON FUNCTION f_trg_game_characteristic_single_choice() IS
 'Ärireegel: kui sildil is_multiple_choice = FALSE, on mängul selle sildi kohta ülimalt üks valik.
-Mängu rida lukustatakse, et samaaegsed lisamised ei mööduks kontrollist.';
+Mängu rida lukustatakse, et samaaegsed lisamised ei mööduks kontrollist; sama sildi teised valikud
+lukustatakse id järjekorras, et vältida ummikseisu.';
 
 CREATE TRIGGER trg_game_characteristic_single_choice
     BEFORE INSERT OR UPDATE OF game_id, tag_option_id ON game_characteristic
@@ -929,5 +934,62 @@ CREATE TRIGGER trg_game_characteristic_single_choice
 
 COMMENT ON TRIGGER trg_game_characteristic_single_choice ON game_characteristic IS
 'Kontrollib mängule sildi valiku määramisel, et ühe valikuga sildil oleks mängul ülimalt üks valik.';
+
+CREATE OR REPLACE FUNCTION f_trg_game_characteristic_required_tag()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_tag_name TEXT;
+BEGIN
+    SELECT tag.tag_name
+    INTO v_tag_name
+    FROM game
+    INNER JOIN tag_option AS old_option ON old_option.tag_option_id = OLD.tag_option_id
+    INNER JOIN tag ON tag.tag_id = old_option.tag_id
+    WHERE game.game_id = OLD.game_id
+      AND game.game_status_code = 'ACTIVE'
+      AND tag.is_required
+      AND tag.is_active
+      AND NOT EXISTS (SELECT 1
+                      FROM game_characteristic
+                      INNER JOIN tag_option ON tag_option.tag_option_id = game_characteristic.tag_option_id
+                      WHERE game_characteristic.game_id = OLD.game_id
+                        AND tag_option.tag_id = tag.tag_id
+                        AND tag_option.is_active);
+
+    IF FOUND THEN
+        RAISE EXCEPTION 'Aktiivselt mängult ei saa eemaldada kohustusliku sildi viimast valikut'
+            USING ERRCODE = 'check_violation',
+                  SCHEMA = TG_TABLE_SCHEMA,
+                  TABLE = TG_TABLE_NAME,
+                  CONSTRAINT = 'game_characteristic_required_tag',
+                  DETAIL = format('Mäng %s, silt %s', OLD.game_id, v_tag_name),
+                  HINT = 'Vali sildile teine väärtus või muuda mäng enne mitteaktiivseks.';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+COMMENT ON FUNCTION f_trg_game_characteristic_required_tag() IS
+'Ärireegel: aktiivse mängu muutmisel ei saa eemaldada aktiivse kohustusliku sildi viimast aktiivset
+valikut, sest kataloogis olev mäng peab olema kirjeldatud kõigi kohustuslike siltidega. Ühe valiku
+asendamine teisega on lubatud: kontroll on edasilükatud (tehingu lõpus või SET CONSTRAINTS ...
+IMMEDIATE järel), seega arvestab see ka sama tehingu jooksul lisatud valikuid. Kontroll toimub
+tehingu lõpus, mistõttu ridu selgesõnaliselt ei lukustata. Mitteaktiivse sildi valikute eemaldamist ei
+kontrollita. Edasilükatud kitsendustrigeri funktsioon, mille tagastusväärtust (NULL) ei kasutata.';
+
+-- Kitsendustriger, mis lükatakse edasi tehingu lõpuni: f_set_game_tag_options eemaldab enne vanad
+-- valikud ja lisab seejärel uued.
+CREATE CONSTRAINT TRIGGER trg_game_characteristic_required_tag
+    AFTER DELETE OR UPDATE OF game_id, tag_option_id ON game_characteristic
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW
+    EXECUTE FUNCTION f_trg_game_characteristic_required_tag();
+
+COMMENT ON TRIGGER trg_game_characteristic_required_tag ON game_characteristic IS
+'Takistab aktiivselt mängult kohustusliku sildi viimase valiku eemaldamist. Kontroll toimub tehingu lõpus.';
 
 COMMIT;

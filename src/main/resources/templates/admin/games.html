@@ -11,9 +11,9 @@
             <span class="muted" th:text="#{games.lead}">All rental games, in any status</span>
         </div>
         <form class="search" th:action="@{/admin/games}" method="get" role="search">
-            <input type="hidden" name="status" th:value="${filter}">
+            <input type="hidden" name="status" th:value="${page.filter}">
             <label for="gq" class="sr" th:text="#{games.search}">Search games</label>
-            <input id="gq" class="input round" type="search" name="q" th:value="${q}"
+            <input id="gq" class="input round" type="search" name="q" th:value="${page.q}"
                    th:placeholder="#{games.searchPlaceholder}" style="width: 280px">
             <a th:href="@{/admin/games/new}" class="btn b-coral" th:text="#{games.new}">+ New game</a>
         </form>
@@ -22,17 +22,17 @@
     <th:block th:replace="~{fragments :: flash}"></th:block>
 
     <nav class="pills" th:attr="aria-label=#{games.filter}">
-        <a th:each="f : ${filters}" class="pill"
-           th:href="@{/admin/games(status=${f}, q=${q})}"
-           th:classappend="${(f == filter ? 'on ' : '') + (f == 'FIX' ? 'warn' : '')}"
-           th:attrappend="aria-current=${f == filter} ? 'true'">
-            <span th:text="#{'filter.' + ${f}}">All</span> <strong th:text="${counts.get(f)}">0</strong>
+        <a th:each="f : ${page.filters}" class="pill"
+           th:href="@{/admin/games(status=${f}, q=${page.q})}"
+           th:classappend="${(f == page.filter ? 'on ' : '') + (f == 'FIX' ? 'warn' : '')}"
+           th:attrappend="aria-current=${f == page.filter} ? 'true'">
+            <span th:text="#{'filter.' + ${f}}">All</span> <strong th:text="${page.counts.get(f)}">0</strong>
         </a>
     </nav>
 
-    <div th:if="${counts['FIX'] > 0}" class="note warn" role="note">
+    <div th:if="${page.counts['FIX'] > 0}" class="note warn" role="note">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFD58A" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3l10 18H2z"></path><path d="M12 10v5M12 18v.5"></path></svg>
-        <span th:text="#{games.needsWork(${counts['FIX']})}">Active games miss a required tag.</span>
+        <span th:text="#{games.needsWork(${page.counts['FIX']})}">Active games miss a required tag.</span>
     </div>
 
     <section class="card flush" th:attr="aria-label=#{games.title}">
@@ -44,13 +44,13 @@
                 <th scope="col" th:text="#{game.status}">Status</th>
                 <th scope="col" class="num" th:text="#{game.pricePerDay}">Price / day</th>
                 <th scope="col" class="num" th:text="#{game.units}">Units</th>
-                <th th:if="${filter == 'FIX'}" scope="col" th:text="#{game.requiredTags}">Required tags</th>
+                <th th:if="${page.filter == 'FIX'}" scope="col" th:text="#{game.requiredTags}">Required tags</th>
                 <th scope="col" th:text="#{game.updated}">Updated</th>
                 <th scope="col" th:text="#{game.actions}">Actions</th>
             </tr>
             </thead>
             <tbody>
-            <tr th:each="g : ${games}">
+            <tr th:each="g : ${page.games}">
                 <td style="width: 72px">
                     <img onerror="this.hidden=true" th:if="${g.coverImageUrl}" class="thumb" th:src="${g.coverImageUrl}" alt="" loading="lazy">
                     <span th:unless="${g.coverImageUrl}" class="thumb" aria-hidden="true"></span>
@@ -64,7 +64,7 @@
                 <td><span th:replace="~{fragments :: status(${g.gameStatusCode})}"></span></td>
                 <td class="num" style="font-weight: 800" th:text="${#numbers.formatDecimal(g.dailyPrice, 1, 'DEFAULT', 2, 'DEFAULT')} + ' €'">3,00 €</td>
                 <td class="num" th:text="#{game.unitsOf(${g.activeUnitCount}, ${g.totalUnitCount})}">3 of 5</td>
-                <td th:if="${filter == 'FIX'}">
+                <td th:if="${page.filter == 'FIX'}">
                     <span th:if="${g.missingRequiredTagCount == 0}" class="ok-text" th:text="#{game.tagsComplete}">Complete</span>
                     <span th:unless="${g.missingRequiredTagCount == 0}" class="warn-text"
                           th:text="#{game.tagsMissing(${g.missingRequiredTagCount})}">Missing: 1</span>
@@ -86,7 +86,7 @@
             </tr>
             </tbody>
         </table>
-        <p th:if="${#lists.isEmpty(games)}" class="empty" th:text="#{games.empty}">No games.</p>
+        <p th:if="${#lists.isEmpty(page.games)}" class="empty" th:text="#{games.empty}">No games.</p>
     </section>
 </main>
 </body>

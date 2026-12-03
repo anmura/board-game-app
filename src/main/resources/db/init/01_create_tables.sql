@@ -43,12 +43,17 @@ CREATE DOMAIN person_name AS VARCHAR(50)
 CREATE DOMAIN not_empty_text AS TEXT
     CONSTRAINT chk_not_empty_text_not_empty CHECK (VALUE !~ '^[[:space:]]*$');
 
--- Rahasumma eurodes (kogusumma, trahv)
+-- Rahasumma eurodes (kogusumma, trahv).
+-- PostgreSQL lubab NUMERIC-veergu ka erilise väärtuse 'NaN', mis on võrdlustes suurem kui iga arv
+-- ja läbiks seega kontrolli VALUE >= 0; seetõttu keelatakse see eraldi. Lõpmatust ('Infinity')
+-- ei saa täpsusega NUMERIC(8,2) veergu salvestada.
 CREATE DOMAIN money_amount AS NUMERIC(8,2) NOT NULL DEFAULT 0
+    CONSTRAINT chk_money_amount_not_nan CHECK (VALUE <> 'NaN')
     CONSTRAINT chk_money_amount_not_negative CHECK (VALUE >= 0);
 
--- Päevahind eurodes
+-- Päevahind eurodes ('NaN' keelatakse samal põhjusel kui money_amount puhul)
 CREATE DOMAIN daily_price_amount AS NUMERIC(8,2)
+    CONSTRAINT chk_daily_price_amount_not_nan CHECK (VALUE <> 'NaN')
     CONSTRAINT chk_daily_price_amount_positive CHECK (VALUE > 0);
 
 -- Rea registreerimise või viimase muutmise ajahetk (created_at, updated_at):

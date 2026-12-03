@@ -1,4 +1,4 @@
-package org.example.boardgame.admin.game;
+package org.example.boardgame.admin.game.repository;
 
 /** Rows of the admin views used next to admin_game. */
 public final class GameRows {
@@ -9,6 +9,11 @@ public final class GameRows {
     /** admin_game_photo */
     public record Photo(Integer gamePhotoId, Integer gameId, String gameCode, String imageUrl, String caption,
                         Integer sortOrder) {
+    }
+
+    /** admin_game_unit */
+    public record Unit(Integer gameUnitId, Integer gameId, String inventoryNumber, String gameUnitStatusCode,
+                       String gameUnitStatusName, String conditionNote) {
     }
 
     /** admin_tag_option: an active option of an active tag. */

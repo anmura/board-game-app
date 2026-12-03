@@ -23,5 +23,7 @@ DROP FUNCTION IF EXISTS f_remove_game_photo(game_photo.game_photo_id%TYPE, game_
 DROP FUNCTION IF EXISTS f_set_game_tag_options(game_characteristic.game_id%TYPE, tag.tag_id%TYPE, INTEGER[],
     game.updated_by_app_user_id%TYPE);
 DROP FUNCTION IF EXISTS f_set_game_photo_order(game_photo.game_id%TYPE, INTEGER[], game.updated_by_app_user_id%TYPE);
+DROP FUNCTION IF EXISTS f_add_game_unit(game_unit.game_id%TYPE, game_unit.inventory_number%TYPE,
+    game_unit.condition_note%TYPE, game.updated_by_app_user_id%TYPE);
 
 COMMIT;

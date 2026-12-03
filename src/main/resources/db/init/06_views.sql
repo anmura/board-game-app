@@ -268,4 +268,17 @@ INNER JOIN tag ON tag.tag_id = tag_option.tag_id;
 COMMENT ON VIEW admin_game_characteristic IS
 'Mängule määratud sildi valikud (ka mitteaktiivsed) halduri mängu vaate ja muutmisvormi jaoks.';
 
+CREATE OR REPLACE VIEW admin_game_unit WITH (security_barrier) AS
+SELECT game_unit.game_unit_id,
+       game_unit.game_id,
+       game_unit.inventory_number,
+       game_unit.game_unit_status_code,
+       game_unit_status.game_unit_status_name,
+       game_unit.condition_note
+FROM game_unit
+INNER JOIN game_unit_status ON game_unit_status.game_unit_status_code = game_unit.game_unit_status_code;
+
+COMMENT ON VIEW admin_game_unit IS
+'Mängu eksemplarid koos seisundi nimetuse ja seisukorra märkusega halduri mängu muutmisvormi jaoks.';
+
 COMMIT;

@@ -16,5 +16,6 @@ DROP VIEW IF EXISTS admin_game;
 DROP VIEW IF EXISTS admin_game_photo;
 DROP VIEW IF EXISTS admin_tag_option;
 DROP VIEW IF EXISTS admin_game_characteristic;
+DROP VIEW IF EXISTS admin_game_unit;
 
 COMMIT;

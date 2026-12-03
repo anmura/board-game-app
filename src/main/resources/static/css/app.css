@@ -150,3 +150,8 @@ fieldset.tags.err legend { color: #FF9AA4; }
   .dl { grid-template-columns: 1fr; }
   h1 { font-size: 30px; }
 }
+
+/* Game units in the edit form */
+.units { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 8px; }
+.units li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px;
+  border: 1.5px solid var(--line); }

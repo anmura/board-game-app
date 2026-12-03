@@ -1,7 +1,8 @@
 package org.example.boardgame.admin.game;
 
+import org.example.boardgame.security.AdminUser;
+
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
-import org.example.boardgame.web.AdminUser;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -181,6 +182,95 @@ class AdminGamePagesTest {
                 .containsExactly(before.get(1), before.get(0));
         assertThat(jdbc.queryForObject("SELECT sort_order FROM admin_game_photo WHERE game_photo_id = ?",
                 Integer.class, before.get(1))).isEqualTo(1);
+    }
+
+    @Test
+    void activeGameKeepsRequiredTags() throws Exception {
+        Integer dixit = jdbc.queryForObject("SELECT game_id FROM admin_game WHERE game_code = 'DIXIT'", Integer.class);
+        String updatedAt = jdbc.queryForObject("SELECT updated_at FROM admin_game WHERE game_id = ?",
+                java.time.OffsetDateTime.class, dixit).toString();
+        // The form sends no tag options, so the required ones would be removed
+        mvc.perform(post("/admin/games/{id}", dixit).with(admin()).with(csrf())
+                        .param("updatedAt", updatedAt).param("code", "DIXIT").param("name", "Dixit uus")
+                        .param("dailyPrice", "2.50"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Aktiivselt mängult ei saa eemaldada")));
+        assertThat(jdbc.queryForObject("SELECT game_name FROM admin_game WHERE game_id = ?", String.class, dixit))
+                .isEqualTo("Dixit");
+        assertThat(jdbc.queryForObject("SELECT missing_required_tag_count FROM admin_game WHERE game_id = ?",
+                Long.class, dixit)).isZero();
+    }
+
+    @Test
+    void adminDeactivatesAndReactivatesGame() throws Exception {
+        Integer carc = jdbc.queryForObject("SELECT game_id FROM admin_game WHERE game_code = 'CARC'", Integer.class);
+        mvc.perform(get("/admin/games/{id}", carc).with(admin()))
+                .andExpect(content().string(containsString("Muuda mitteaktiivseks")));
+        mvc.perform(post("/admin/games/{id}/deactivate", carc).with(admin()).with(csrf()))
+                .andExpect(redirectedUrl("/admin/games/" + carc))
+                .andExpect(flash().attribute("notice", "notice.game.deactivated"));
+        assertThat(jdbc.queryForObject("SELECT game_status_code FROM admin_game WHERE game_id = ?", String.class, carc))
+                .isEqualTo("INACTIVE");
+        mvc.perform(post("/admin/games/{id}/activate", carc).with(admin()).with(csrf()))
+                .andExpect(flash().attribute("notice", "notice.game.activated"));
+        assertThat(jdbc.queryForObject("SELECT game_status_code FROM admin_game WHERE game_id = ?", String.class, carc))
+                .isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void gameWithFutureBookingsStaysActive() throws Exception {
+        Integer catan = jdbc.queryForObject("SELECT game_id FROM admin_game WHERE game_code = 'CATAN'", Integer.class);
+        mvc.perform(post("/admin/games/{id}/deactivate", catan).with(admin()).with(csrf()))
+                .andExpect(redirectedUrl("/admin/games/" + catan))
+                .andExpect(flash().attribute("error", "error.game.futureBookings"));
+        assertThat(jdbc.queryForObject("SELECT game_status_code FROM admin_game WHERE game_id = ?", String.class, catan))
+                .isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void adminAddsUnitsInTheForm() throws Exception {
+        Integer tfm = jdbc.queryForObject("SELECT game_id FROM admin_game WHERE game_code = 'TFM'", Integer.class);
+        mvc.perform(post("/admin/games/{id}/units", tfm).with(admin()).with(csrf())
+                        .param("inventoryNumber", "TFM-001").param("conditionNote", "Uus"))
+                .andExpect(redirectedUrl("/admin/games/" + tfm + "/edit#units"))
+                .andExpect(flash().attribute("notice", "notice.unit.added"));
+        assertThat(jdbc.queryForObject("SELECT active_unit_count FROM admin_game WHERE game_id = ?", Long.class, tfm))
+                .isEqualTo(1L);
+        mvc.perform(get("/admin/games/{id}/edit", tfm).with(admin()))
+                .andExpect(content().string(containsString("TFM-001")));
+
+        // The inventory number is unique without regard to letter case
+        mvc.perform(post("/admin/games/{id}/units", tfm).with(admin()).with(csrf()).param("inventoryNumber", "catan-001"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Selline inventarinumber on juba kasutusel")));
+        mvc.perform(post("/admin/games/{id}/units", tfm).with(admin()).with(csrf()).param("inventoryNumber", "TFM 002"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Inventarinumber võib sisaldada ainult")));
+        assertThat(jdbc.queryForObject("SELECT total_unit_count FROM admin_game WHERE game_id = ?", Long.class, tfm))
+                .isEqualTo(1L);
+    }
+
+    @Test
+    void newGameWithPhotoUnitAndTagsIsActivatedAtOnce() throws Exception {
+        List<Integer> options = jdbc.queryForList("""
+                SELECT tag_option_id FROM admin_tag_option
+                WHERE (tag_name, tag_option_name) IN (('Žanr', 'Strateegia'), ('Mängijate arv', '2'), ('Raskusaste', 'Raske'))""",
+                Integer.class);
+        var request = post("/admin/games").with(admin()).with(csrf())
+                .param("code", "BRASS").param("name", "Brass").param("dailyPrice", "4")
+                .param("photoUrl", "https://pildid.lauamang.ee/brass.jpg").param("unitNumber", "BRASS-001");
+        for (Integer option : options) {
+            Integer tag = jdbc.queryForObject("SELECT tag_id FROM admin_tag_option WHERE tag_option_id = ?",
+                    Integer.class, option);
+            request.param("tagOptions[" + tag + "]", String.valueOf(option));
+        }
+        mvc.perform(request).andExpect(flash().attribute("notice", "notice.game.activated"));
+        assertThat(jdbc.queryForObject("SELECT game_status_code FROM admin_game WHERE game_code = 'BRASS'", String.class))
+                .isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForList("""
+                SELECT inventory_number FROM admin_game_unit
+                WHERE game_id = (SELECT game_id FROM admin_game WHERE game_code = 'BRASS')""", String.class))
+                .containsExactly("BRASS-001");
     }
 
     @Test

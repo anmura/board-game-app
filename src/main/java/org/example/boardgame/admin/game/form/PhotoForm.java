@@ -1,4 +1,4 @@
-package org.example.boardgame.admin.game;
+package org.example.boardgame.admin.game.form;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -16,7 +16,7 @@ public class PhotoForm {
     private String caption;
 
     public String getImageUrl() { return imageUrl; }
-    public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl == null ? null : imageUrl.trim(); }
+    public void setImageUrl(String imageUrl) { this.imageUrl = FormText.trim(imageUrl); }
     public String getCaption() { return caption; }
-    public void setCaption(String caption) { this.caption = GameForm.blankToNull(caption); }
+    public void setCaption(String caption) { this.caption = FormText.blankToNull(caption); }
 }

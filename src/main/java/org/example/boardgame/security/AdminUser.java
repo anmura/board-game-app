@@ -1,4 +1,4 @@
-package org.example.boardgame.web;
+package org.example.boardgame.security;
 
 import java.io.Serializable;
 

@@ -14,3 +14,4 @@ SELECT * FROM admin_game;
 SELECT * FROM admin_game_photo;
 SELECT * FROM admin_tag_option;
 SELECT * FROM admin_game_characteristic;
+SELECT * FROM admin_game_unit;

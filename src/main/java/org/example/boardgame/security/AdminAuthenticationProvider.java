@@ -1,4 +1,4 @@
-package org.example.boardgame.web;
+package org.example.boardgame.security;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.authentication.AuthenticationProvider;

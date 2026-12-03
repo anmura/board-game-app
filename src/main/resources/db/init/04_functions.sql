@@ -314,7 +314,9 @@ muutmisest). Eeltingimused: mäng pole lõpetatud; muutja on aktiivne haldur; va
 aktiivsed valikud; ühe valikuga sildil on ülimalt üks valik. Järeltingimus: mängul on selle sildi
 kohta täpselt antud aktiivsed valikud (teiste siltide valikud ei muutu), märgitud on muutja ja
 muutmise aeg. Valikute reegleid kontrollivad trigerid trg_game_characteristic_active_option ja
-trg_game_characteristic_single_choice. Tagastab mängu id või NULL, kui mängu pole.';
+trg_game_characteristic_single_choice; edasilükatud triger trg_game_characteristic_required_tag
+kontrollib tehingu lõpus, et aktiivsel mängul ei jääks kohustuslik silt valikuta. Tagastab mängu id
+või NULL, kui mängu pole.';
 
 CREATE OR REPLACE FUNCTION f_set_game_photo_order(
     p_game_id        game_photo.game_id%TYPE,
@@ -346,6 +348,37 @@ pildid soovitud järjekorras. Järeltingimus: piltide järjekorranumbrid on 1, 2
 (esimene on kaanepilt), mängule on märgitud muutja ja muutmise aeg. Lõpetatud mängu korral katkestab
 triger trg_game_photo_closed_game operatsiooni. Tagastab mängu id või NULL, kui mängu pole.';
 
+CREATE OR REPLACE FUNCTION f_add_game_unit(
+    p_game_id          game_unit.game_id%TYPE,
+    p_inventory_number game_unit.inventory_number%TYPE,
+    p_condition_note   game_unit.condition_note%TYPE,
+    p_app_user_id      game.updated_by_app_user_id%TYPE)
+RETURNS game_unit.game_unit_id%TYPE
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+BEGIN ATOMIC
+    -- Mängu rea muutmine lukustab mängu ja kontrollib, et mäng pole lõpetatud ja muutja on haldur.
+    UPDATE game
+    SET updated_at = CURRENT_TIMESTAMP(0),
+        updated_by_app_user_id = p_app_user_id
+    WHERE game_id = p_game_id;
+
+    INSERT INTO game_unit (game_id, game_unit_status_code, inventory_number, condition_note)
+    VALUES (p_game_id, 'ACTIVE', p_inventory_number, p_condition_note)
+    RETURNING game_unit_id;
+END;
+
+COMMENT ON FUNCTION f_add_game_unit(game_unit.game_id%TYPE, game_unit.inventory_number%TYPE,
+    game_unit.condition_note%TYPE, game.updated_by_app_user_id%TYPE) IS
+'OP12 Andmebaasioperatsiooni leping "Lisa mängule eksemplar" (Mängude FAS, osa mängu andmete
+muutmisest). Eeltingimused: mäng on olemas ega ole lõpetatud; muutja on aktiivne haldur;
+inventarinumber koosneb tähtedest, numbritest ja sidekriipsudest ning on (tõstutundetult) unikaalne;
+seisukorra märkus puudub või ei koosne ainult tühikutest. Järeltingimus: mängul on uus aktiivne
+eksemplar (seda saab broneerida ja see võimaldab mängu aktiveerida), mängule on märgitud muutja ja
+muutmise aeg. Eeltingimusi kontrollivad kitsendused ning trigerid trg_game_editor_admin,
+trg_game_closed_immutable ja trg_game_unit_closed_game. Tagastab eksemplari id.';
+
 -- Funktsioone saab käivitada ainult halduri roll <omanik>_admin (vt 08_security.sql).
 REVOKE EXECUTE ON FUNCTION f_is_app_user_authenticated(app_user.email%TYPE, TEXT, role_assignment.user_role_code%TYPE) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION f_activate_game(game.game_id%TYPE, game.updated_by_app_user_id%TYPE) FROM PUBLIC;
@@ -364,5 +397,7 @@ REVOKE EXECUTE ON FUNCTION f_set_game_photo_order(game_photo.game_id%TYPE, INTEG
     game.updated_by_app_user_id%TYPE) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION f_set_game_tag_options(game_characteristic.game_id%TYPE, tag.tag_id%TYPE, INTEGER[],
     game.updated_by_app_user_id%TYPE) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION f_add_game_unit(game_unit.game_id%TYPE, game_unit.inventory_number%TYPE,
+    game_unit.condition_note%TYPE, game.updated_by_app_user_id%TYPE) FROM PUBLIC;
 
 COMMIT;

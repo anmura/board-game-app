@@ -1,14 +1,14 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(${game} ? ${game.gameName} : #{form.newTitle})}"></head>
+<head th:replace="~{fragments :: head(${page.game} ? ${page.game.gameName} : #{form.newTitle})}"></head>
 <body>
 <header th:replace="~{fragments :: adminHeader('games')}"></header>
 
-<main class="main narrow" th:with="edit=${game != null}, failed=${activationFailed != null and game != null}">
+<main class="main narrow" th:with="edit=${page.game != null}, failed=${activationFailed != null and page.game != null}">
     <nav class="crumbs" th:attr="aria-label=#{crumbs.label}">
         <a th:href="@{/admin/games}" th:text="#{games.title}">Games</a> <span aria-hidden="true">/</span>
         <th:block th:if="${edit}">
-            <a th:href="@{/admin/games/{id}(id=${game.gameId})}" th:text="${game.gameName}">Wingspan</a> <span aria-hidden="true">/</span>
+            <a th:href="@{/admin/games/{id}(id=${page.game.gameId})}" th:text="${page.game.gameName}">Wingspan</a> <span aria-hidden="true">/</span>
             <span class="cur" aria-current="page" th:text="#{action.edit}">Edit</span>
         </th:block>
         <span th:unless="${edit}" class="cur" aria-current="page" th:text="#{form.newTitle}">New game</span>
@@ -16,18 +16,18 @@
 
     <div class="head">
         <div class="stack">
-            <span th:if="${edit}" class="k" th:text="${game.gameCode}">WINGSPAN</span>
-            <h1 th:text="${edit} ? ${game.gameName} : #{form.newTitle}">New game</h1>
-            <th:block th:if="${edit}"><ol th:replace="~{fragments :: steps(${game.gameStatusCode})}"></ol></th:block>
+            <span th:if="${edit}" class="k" th:text="${page.game.gameCode}">WINGSPAN</span>
+            <h1 th:text="${edit} ? ${page.game.gameName} : #{form.newTitle}">New game</h1>
+            <th:block th:if="${edit}"><ol th:replace="~{fragments :: steps(${page.game.gameStatusCode})}"></ol></th:block>
             <span th:unless="${edit}" class="chip st-PENDING" style="align-self: flex-start" th:text="#{form.savedAsPending}">Will be saved as Pending</span>
         </div>
         <div class="actions">
-            <a th:href="${edit} ? @{/admin/games/{id}(id=${game.gameId})} : @{/admin/games}" class="btn b-line"
+            <a th:href="${edit} ? @{/admin/games/{id}(id=${page.game.gameId})} : @{/admin/games}" class="btn b-line"
                th:text="#{action.cancel}">Cancel</a>
-            <button th:if="${!edit or game.pending()}" type="submit" form="game-form" name="draft" value="true"
+            <button th:if="${!edit or page.game.pending()}" type="submit" form="game-form" name="draft" value="true"
                     class="btn b-line" th:text="#{action.saveDraft}">Save draft</button>
             <button type="submit" form="game-form" class="btn b-coral"
-                    th:text="${edit and !game.pending()} ? #{action.save} : #{action.activate}">Activate</button>
+                    th:text="${edit and !page.game.pending()} ? #{action.save} : #{action.activate}">Activate</button>
         </div>
     </div>
 
@@ -43,9 +43,9 @@
         <span>
             <span th:text="#{activation.failed}">Changes are saved, but the game cannot be activated yet:</span>
             <ul>
-                <li th:each="t : ${tagGroups}" th:if="${t.missing()}" th:text="#{view.missingTag(${t.name()})}">Choose Genre</li>
-                <li th:if="${game.photoCount == 0}" th:text="#{view.missingPhoto}">Add a photo</li>
-                <li th:if="${game.activeUnitCount == 0}" th:text="#{view.missingUnit}">Add an active unit</li>
+                <li th:each="t : ${page.tagGroups}" th:if="${t.missing()}" th:text="#{view.missingTag(${t.name()})}">Choose Genre</li>
+                <li th:if="${page.game.photoCount == 0}" th:text="#{view.missingPhoto}">Add a photo</li>
+                <li th:if="${page.game.activeUnitCount == 0}" th:text="#{view.missingUnit}">Add an active unit</li>
             </ul>
         </span>
     </div>
@@ -53,14 +53,14 @@
     <th:block th:object="${photoForm}"><th:block th:replace="~{fragments :: globalErrors}"></th:block></th:block>
 
     <form id="game-form" th:object="${gameForm}" method="post" novalidate
-          th:action="${edit} ? @{/admin/games/{id}(id=${game.gameId})} : @{/admin/games}">
+          th:action="${edit} ? @{/admin/games/{id}(id=${page.game.gameId})} : @{/admin/games}">
         <input type="hidden" th:field="*{updatedAt}">
         <section class="card" aria-labelledby="base-h">
             <h2 id="base-h" th:text="#{form.basics}">Basics</h2>
             <div class="grid">
                 <label class="field"><span th:text="#{game.code}">Game code</span>
                     <input class="input" type="text" th:field="*{code}" maxlength="20" required
-                           th:readonly="${edit and !game.pending()}" th:errorclass="err"
+                           th:readonly="${edit and !page.game.pending()}" th:errorclass="err"
                            th:placeholder="#{form.codePlaceholder}">
                     <span th:if="${#fields.hasErrors('code')}" class="ferr" th:errors="*{code}">Error</span>
                 </label>
@@ -86,41 +86,41 @@
                 <span th:if="${#fields.hasErrors('description')}" class="ferr" th:errors="*{description}">Error</span>
             </label>
             <p class="muted" style="font-size: 14px"
-               th:text="${edit and !game.pending()} ? #{form.codeLocked} : #{form.codeHint}">Code: letters, digits and hyphens.</p>
+               th:text="${edit and !page.game.pending()} ? #{form.codeLocked} : #{form.codeHint}">Code: letters, digits and hyphens.</p>
         </section>
     </form>
 
-    <section class="card" id="photos" aria-labelledby="ph-h" th:classappend="${failed and game.photoCount == 0} ? err">
+    <section class="card" id="photos" aria-labelledby="ph-h" th:classappend="${failed and page.game.photoCount == 0} ? err">
         <div class="head" style="align-items: center"><h2 id="ph-h" th:text="#{form.photos}">Photos</h2>
             <span class="muted" style="font-size: 14px" th:text="#{form.coverHint}">The first photo is the catalog cover</span></div>
 
         <th:block th:if="${edit}">
-            <div class="photos" th:unless="${#lists.isEmpty(photos)}">
-                <figure class="photo" th:each="p, it : ${photos}">
+            <div class="photos" th:unless="${#lists.isEmpty(page.photos)}">
+                <figure class="photo" th:each="p, it : ${page.photos}">
                     <div class="pic"><img onerror="this.hidden=true" th:src="${p.imageUrl}" th:alt="${p.caption} ?: ''" loading="lazy">
                         <span class="chip" th:text="${it.first} ? (${it.count} + ' · ' + #{form.cover}) : ${it.count}">1</span></div>
                     <figcaption>
                         <span th:text="${p.caption} ?: '—'">Box</span>
                         <span class="actions" style="gap: 6px">
                             <form th:unless="${it.first}" method="post"
-                                  th:action="@{/admin/games/{id}/photos/{pid}/move(id=${game.gameId}, pid=${p.gamePhotoId}, direction='earlier')}">
+                                  th:action="@{/admin/games/{id}/photos/{pid}/move(id=${page.game.gameId}, pid=${p.gamePhotoId}, direction='earlier')}">
                                 <button type="submit" class="btn b-line b-sm" th:title="#{photo.moveEarlier}"
                                         th:attr="aria-label=#{photo.moveEarlier}">←</button>
                             </form>
                             <form th:unless="${it.last}" method="post"
-                                  th:action="@{/admin/games/{id}/photos/{pid}/move(id=${game.gameId}, pid=${p.gamePhotoId}, direction='later')}">
+                                  th:action="@{/admin/games/{id}/photos/{pid}/move(id=${page.game.gameId}, pid=${p.gamePhotoId}, direction='later')}">
                                 <button type="submit" class="btn b-line b-sm" th:title="#{photo.moveLater}"
                                         th:attr="aria-label=#{photo.moveLater}">→</button>
                             </form>
-                            <form th:action="@{/admin/games/{id}/photos/{pid}/delete(id=${game.gameId}, pid=${p.gamePhotoId})}" method="post">
+                            <form th:action="@{/admin/games/{id}/photos/{pid}/delete(id=${page.game.gameId}, pid=${p.gamePhotoId})}" method="post">
                                 <button type="submit" class="btn b-danger b-sm" th:text="#{action.remove}">Remove</button>
                             </form>
                         </span>
                     </figcaption>
                 </figure>
             </div>
-            <p th:if="${#lists.isEmpty(photos)}" class="warn-text" th:text="#{form.noPhotos}">No photos yet.</p>
-            <form th:object="${photoForm}" th:action="@{/admin/games/{id}/photos(id=${game.gameId})}" method="post" novalidate class="grid"
+            <p th:if="${#lists.isEmpty(page.photos)}" class="warn-text" th:text="#{form.noPhotos}">No photos yet.</p>
+            <form th:object="${photoForm}" th:action="@{/admin/games/{id}/photos(id=${page.game.gameId})}" method="post" novalidate class="grid"
                   style="align-items: end">
                 <label class="field" style="grid-column: span 2"><span th:text="#{photo.url}">Image address</span>
                     <input class="input" type="url" th:field="*{imageUrl}" maxlength="500" placeholder="https://" th:errorclass="err">
@@ -151,7 +151,7 @@
         <div class="head" style="align-items: center"><h2 id="tg-h" th:text="#{form.tags}">Tags</h2>
             <span class="muted" style="font-size: 14px" th:text="#{tag.requiredHint}">* required for activation</span></div>
         <p th:if="${#fields.hasErrors('${gameForm.tagOptions}')}" class="ferr" role="alert" th:errors="${gameForm.tagOptions}">Error</p>
-        <fieldset th:each="t : ${tagGroups}" class="tags" th:classappend="${failed and t.missing()} ? err">
+        <fieldset th:each="t : ${page.tagGroups}" class="tags" th:classappend="${failed and t.missing()} ? err">
             <legend class="k" th:text="${t.name()} + (${t.required()} ? ' *' : '')">Genre *</legend>
             <div class="opts">
                 <label th:unless="${t.multiple()}" class="opt">
@@ -167,19 +167,53 @@
         </fieldset>
     </section>
 
-    <section class="card" aria-labelledby="un-h" th:classappend="${failed and game.activeUnitCount == 0} ? err">
-        <h2 id="un-h" th:text="#{game.units}">Units</h2>
-        <p class="muted" th:text="${edit} ? #{form.unitsCount(${game.activeUnitCount}, ${game.totalUnitCount})} : #{form.unitsLater}">
-            Units can be added after the game is created.</p>
+    <section class="card" id="units" aria-labelledby="un-h" th:classappend="${failed and page.game.activeUnitCount == 0} ? err">
+        <div class="head" style="align-items: center"><h2 id="un-h" th:text="#{game.units}">Units</h2>
+            <span th:if="${edit}" class="muted" style="font-size: 14px"
+                  th:text="#{form.unitsCount(${page.game.activeUnitCount}, ${page.game.totalUnitCount})}">Active 1, total 2</span></div>
+
+        <th:block th:if="${edit}">
+            <ul class="units" th:unless="${#lists.isEmpty(page.units)}">
+                <li th:each="u : ${page.units}">
+                    <strong th:text="${u.inventoryNumber}">CATAN-001</strong>
+                    <span class="chip" th:classappend="'st-' + ${u.gameUnitStatusCode}" th:text="${u.gameUnitStatusName}">Active</span>
+                    <span th:if="${u.conditionNote}" class="muted" th:text="${u.conditionNote}">Box corner worn</span>
+                </li>
+            </ul>
+            <p th:if="${#lists.isEmpty(page.units)}" class="warn-text" th:text="#{form.noUnits}">No units yet.</p>
+            <th:block th:object="${unitForm}"><th:block th:replace="~{fragments :: globalErrors}"></th:block></th:block>
+            <form th:object="${unitForm}" th:action="@{/admin/games/{id}/units(id=${page.game.gameId})}" method="post" novalidate
+                  class="grid" style="align-items: end">
+                <label class="field"><span th:text="#{unit.number}">Inventory number</span>
+                    <input class="input" type="text" th:field="*{inventoryNumber}" maxlength="20" required th:errorclass="err"
+                           th:placeholder="${page.game.gameCode} + '-001'">
+                    <span th:if="${#fields.hasErrors('inventoryNumber')}" class="ferr" th:errors="*{inventoryNumber}">Error</span>
+                </label>
+                <label class="field"><span th:text="#{unit.note}">Condition note (optional)</span>
+                    <input class="input" type="text" th:field="*{conditionNote}" maxlength="1000" th:errorclass="err">
+                    <span th:if="${#fields.hasErrors('conditionNote')}" class="ferr" th:errors="*{conditionNote}">Error</span>
+                </label>
+                <button type="submit" class="btn b-line" th:text="#{unit.add}">+ Add unit</button>
+            </form>
+        </th:block>
+
+        <div th:unless="${edit}" class="grid">
+            <label class="field"><span th:text="#{unit.firstNumber}">Inventory number of the first unit (optional)</span>
+                <input class="input" type="text" form="game-form" name="unitNumber" th:value="${gameForm.unitNumber}" maxlength="20"
+                       th:placeholder="#{unit.firstPlaceholder}"
+                       th:classappend="${#fields.hasErrors('${gameForm.unitNumber}')} ? err">
+                <span th:if="${#fields.hasErrors('${gameForm.unitNumber}')}" class="ferr" th:errors="${gameForm.unitNumber}">Error</span>
+            </label>
+        </div>
     </section>
 
     <div class="actions" style="justify-content: flex-end">
-        <a th:href="${edit} ? @{/admin/games/{id}(id=${game.gameId})} : @{/admin/games}" class="btn b-line"
+        <a th:href="${edit} ? @{/admin/games/{id}(id=${page.game.gameId})} : @{/admin/games}" class="btn b-line"
            th:text="#{action.cancel}">Cancel</a>
-        <button th:if="${!edit or game.pending()}" type="submit" form="game-form" name="draft" value="true"
+        <button th:if="${!edit or page.game.pending()}" type="submit" form="game-form" name="draft" value="true"
                 class="btn b-line" th:text="#{action.saveDraft}">Save draft</button>
         <button type="submit" form="game-form" class="btn b-coral"
-                th:text="${edit and !game.pending()} ? #{action.save} : #{action.activate}">Activate</button>
+                th:text="${edit and !page.game.pending()} ? #{action.save} : #{action.activate}">Activate</button>
     </div>
 </main>
 

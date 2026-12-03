@@ -314,3 +314,63 @@ WHERE game.game_code = 'CARC' AND tag.tag_name = 'Žanr' AND tag_option.tag_opti
 SELECT game_id, tag_option_id
 FROM game_characteristic WHERE game_id = (SELECT game_id FROM game WHERE game_code = 'CARC');
 ROLLBACK;
+
+-- ---------------------------------------------------------------------
+-- trg_game_characteristic_required_tag: aktiivselt mängult ei saa eemaldada
+-- kohustusliku sildi viimast valikut. Triger on edasilükatud; SET CONSTRAINTS
+-- ... IMMEDIATE käivitab kontrolli kohe, mitte alles COMMIT-i ajal.
+-- ---------------------------------------------------------------------
+
+-- Peab ebaõnnestuma: aktiivselt CARC-ilt eemaldatakse ainus raskusaste.
+START TRANSACTION;
+DELETE FROM game_characteristic
+USING tag_option, tag
+WHERE game_characteristic.game_id = (SELECT game_id FROM game WHERE game_code = 'CARC')
+  AND tag_option.tag_option_id = game_characteristic.tag_option_id
+  AND tag.tag_id = tag_option.tag_id
+  AND tag.tag_name = 'Raskusaste';
+SET CONSTRAINTS trg_game_characteristic_required_tag IMMEDIATE;
+ROLLBACK;
+
+-- Peab õnnestuma: raskusaste asendatakse teisega (vana eemaldatakse, uus lisatakse samas tehingus).
+START TRANSACTION;
+DELETE FROM game_characteristic
+USING tag_option, tag
+WHERE game_characteristic.game_id = (SELECT game_id FROM game WHERE game_code = 'CARC')
+  AND tag_option.tag_option_id = game_characteristic.tag_option_id
+  AND tag.tag_id = tag_option.tag_id
+  AND tag.tag_name = 'Raskusaste';
+INSERT INTO game_characteristic (game_id, tag_option_id)
+SELECT game.game_id, tag_option.tag_option_id
+FROM game
+CROSS JOIN tag_option
+INNER JOIN tag ON tag.tag_id = tag_option.tag_id
+WHERE game.game_code = 'CARC' AND tag.tag_name = 'Raskusaste' AND tag_option.tag_option_name = 'Keskmine';
+SET CONSTRAINTS trg_game_characteristic_required_tag IMMEDIATE;
+SELECT game_id, tag_option_id
+FROM game_characteristic WHERE game_id = (SELECT game_id FROM game WHERE game_code = 'CARC');
+ROLLBACK;
+
+-- Peab õnnestuma: mitteaktiivselt MONOPOLY-lt võib kohustusliku sildi valiku eemaldada.
+START TRANSACTION;
+DELETE FROM game_characteristic
+USING tag_option, tag
+WHERE game_characteristic.game_id = (SELECT game_id FROM game WHERE game_code = 'MONOPOLY')
+  AND tag_option.tag_option_id = game_characteristic.tag_option_id
+  AND tag.tag_id = tag_option.tag_id
+  AND tag.tag_name = 'Raskusaste';
+SET CONSTRAINTS trg_game_characteristic_required_tag IMMEDIATE;
+SELECT game_id, tag_option_id
+FROM game_characteristic WHERE game_id = (SELECT game_id FROM game WHERE game_code = 'MONOPOLY');
+ROLLBACK;
+
+-- Peab õnnestuma: mittekohustusliku sildi (Mänguaeg) valiku eemaldamine aktiivselt mängult.
+START TRANSACTION;
+DELETE FROM game_characteristic
+USING tag_option, tag
+WHERE game_characteristic.game_id = (SELECT game_id FROM game WHERE game_code = 'CARC')
+  AND tag_option.tag_option_id = game_characteristic.tag_option_id
+  AND tag.tag_id = tag_option.tag_id
+  AND tag.tag_name = 'Mänguaeg';
+SET CONSTRAINTS trg_game_characteristic_required_tag IMMEDIATE;
+ROLLBACK;

@@ -1,4 +1,4 @@
-package org.example.boardgame.web;
+package org.example.boardgame.security;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

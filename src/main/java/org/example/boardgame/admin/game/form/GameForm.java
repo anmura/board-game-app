@@ -1,4 +1,9 @@
-package org.example.boardgame.admin.game;
+package org.example.boardgame.admin.game.form;
+
+import org.example.boardgame.admin.game.dto.GameDetails;
+import org.example.boardgame.admin.game.dto.TagGroup;
+import org.example.boardgame.admin.game.repository.AdminGame;
+import org.example.boardgame.admin.game.repository.GameRows;
 
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -12,10 +17,10 @@ import org.springframework.format.annotation.DateTimeFormat;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Game create/edit form. The checks repeat the database rules so the form can show messages at once;
@@ -57,6 +62,10 @@ public class GameForm {
     @Size(max = 200)
     private String photoCaption;
 
+    /** Optional first unit (its inventory number) when creating. */
+    @Pattern(regexp = "[A-Za-z0-9-]{1,20}")
+    private String unitNumber;
+
     public static GameForm of(AdminGame game, List<GameRows.Characteristic> characteristics) {
         GameForm form = new GameForm();
         form.code = game.gameCode();
@@ -65,27 +74,33 @@ public class GameForm {
         form.dailyPrice = game.dailyPrice();
         form.releaseYear = game.releaseYear();
         form.updatedAt = game.updatedAt();
-        for (GameRows.Characteristic c : characteristics) {
-            form.tagOptions.computeIfAbsent(c.tagId(), k -> new ArrayList<>()).add(c.tagOptionId());
-        }
+        form.tagOptions = TagGroup.selectedByTag(characteristics);
         return form;
+    }
+
+    public GameDetails toDetails() {
+        return new GameDetails(code, name, description, dailyPrice, releaseYear);
     }
 
     public List<Integer> selectedOptions(Integer tagId) {
         List<Integer> ids = tagOptions.get(tagId);
-        return ids == null ? List.of() : ids.stream().filter(java.util.Objects::nonNull).toList();
+        return ids == null ? List.of() : ids.stream().filter(Objects::nonNull).toList();
     }
 
-    static String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value.trim();
+    public boolean hasPhoto() {
+        return photoUrl != null && !photoUrl.isEmpty();
+    }
+
+    public boolean hasUnit() {
+        return unitNumber != null;
     }
 
     public String getCode() { return code; }
-    public void setCode(String code) { this.code = code == null ? null : code.trim(); }
+    public void setCode(String code) { this.code = FormText.trim(code); }
     public String getName() { return name; }
-    public void setName(String name) { this.name = name == null ? null : name.trim(); }
+    public void setName(String name) { this.name = FormText.trim(name); }
     public String getDescription() { return description; }
-    public void setDescription(String description) { this.description = blankToNull(description); }
+    public void setDescription(String description) { this.description = FormText.blankToNull(description); }
     public BigDecimal getDailyPrice() { return dailyPrice; }
     public void setDailyPrice(BigDecimal dailyPrice) { this.dailyPrice = dailyPrice; }
     public Integer getReleaseYear() { return releaseYear; }
@@ -95,7 +110,9 @@ public class GameForm {
     public Map<Integer, List<Integer>> getTagOptions() { return tagOptions; }
     public void setTagOptions(Map<Integer, List<Integer>> tagOptions) { this.tagOptions = tagOptions; }
     public String getPhotoUrl() { return photoUrl; }
-    public void setPhotoUrl(String photoUrl) { this.photoUrl = photoUrl == null ? "" : photoUrl.trim(); }
+    public void setPhotoUrl(String photoUrl) { this.photoUrl = Objects.requireNonNullElse(FormText.trim(photoUrl), ""); }
     public String getPhotoCaption() { return photoCaption; }
-    public void setPhotoCaption(String photoCaption) { this.photoCaption = blankToNull(photoCaption); }
+    public void setPhotoCaption(String photoCaption) { this.photoCaption = FormText.blankToNull(photoCaption); }
+    public String getUnitNumber() { return unitNumber; }
+    public void setUnitNumber(String unitNumber) { this.unitNumber = FormText.blankToNull(unitNumber); }
 }

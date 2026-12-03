@@ -140,6 +140,17 @@ class DatabaseInitializerTest {
     }
 
     @Test
+    void moneyColumnsRejectNaN() {
+        assertThatThrownBy(() -> jdbcTemplate.update("UPDATE game SET daily_price = 'NaN' WHERE game_code = 'CARC'"))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"))
+                .hasMessageContaining("chk_daily_price_amount_not_nan");
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                "UPDATE booking SET total_price = 'NaN' WHERE booking_status_code = 'RETURNED'"))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"))
+                .hasMessageContaining("chk_money_amount_not_nan");
+    }
+
+    @Test
     void phoneNeedsDigits() {
         assertThatThrownBy(() -> jdbcTemplate.update(
                 "UPDATE app_user SET phone = '       ' WHERE email = 'liis.mets@gmail.com'"))
@@ -235,6 +246,33 @@ class DatabaseInitializerTest {
     }
 
     @Test
+    @Transactional
+    void activeGameKeepsAnOptionOfEveryRequiredTag() {
+        String difficulty = "(SELECT tag_id FROM tag WHERE tag_name = 'Raskusaste')";
+        String option = "ARRAY(SELECT tag_option_id FROM tag_option WHERE tag_id = " + difficulty
+                + " AND tag_option_name = 'Keskmine')";
+        // Replacing the value is allowed: the deferred check sees the new option
+        jdbcTemplate.queryForObject("SELECT f_set_game_tag_options(game_id, " + difficulty + ", " + option + ", "
+                + MARI + ") FROM game WHERE game_code = 'DIXIT'", Integer.class);
+        jdbcTemplate.execute("SET CONSTRAINTS trg_game_characteristic_required_tag IMMEDIATE");
+        assertThat(jdbcTemplate.queryForList("""
+                SELECT tag_option_name FROM admin_game_characteristic
+                WHERE game_id = (SELECT game_id FROM game WHERE game_code = 'DIXIT') AND tag_name = 'Raskusaste'""",
+                String.class)).containsExactly("Keskmine");
+
+        // An inactive game may lose it
+        jdbcTemplate.queryForObject("SELECT f_set_game_tag_options(game_id, " + difficulty + ", '{}', " + MARI
+                + ") FROM game WHERE game_code = 'MONOPOLY'", Integer.class);
+
+        jdbcTemplate.execute("SAVEPOINT before_removal");
+        assertThatThrownBy(() -> jdbcTemplate.queryForObject("SELECT f_set_game_tag_options(game_id, " + difficulty
+                + ", '{}', " + MARI + ") FROM game WHERE game_code = 'DIXIT'", Integer.class))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"))
+                .hasMessageContaining("kohustusliku sildi");
+        jdbcTemplate.execute("ROLLBACK TO SAVEPOINT before_removal");
+    }
+
+    @Test
     void onlyActiveAdminRegistersPendingGames() {
         assertThatThrownBy(() -> jdbcTemplate.queryForObject(
                 "SELECT f_register_game('PLAYER-GAME', 'X', NULL, 1, NULL, " + LIIS + ")", Integer.class))
@@ -257,6 +295,19 @@ class DatabaseInitializerTest {
                 "SELECT f_set_game_tag_options(game_id, 1, '{}', " + MARI + ") FROM game WHERE game_code = 'RISK'",
                 Integer.class))
                 .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"));
+        assertThatThrownBy(() -> jdbcTemplate.queryForObject(
+                "SELECT f_add_game_unit(game_id, 'RISK-002', NULL, " + MARI + ") FROM game WHERE game_code = 'RISK'",
+                Integer.class))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"));
+    }
+
+    @Test
+    void onlyActiveAdminAddsUnits() {
+        assertThatThrownBy(() -> jdbcTemplate.queryForObject(
+                "SELECT f_add_game_unit(game_id, 'CARC-009', NULL, " + LIIS + ") FROM game WHERE game_code = 'CARC'",
+                Integer.class))
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23514"))
+                .hasMessageContaining("haldur");
     }
 
     @Test

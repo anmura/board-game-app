@@ -1,4 +1,4 @@
-package org.example.boardgame.admin.game;
+package org.example.boardgame.admin.game.repository;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
