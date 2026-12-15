@@ -1,0 +1,58 @@
+-- =====================================================================
+-- Ülesanne 5: isikute laadimine apex2 andmebaasist testandmed (postgres_fdw)
+
+BEGIN;
+
+-- Laiendused on samas eraldi skeemis kui pgcrypto (vt 04_functions.sql).
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS postgres_fdw SCHEMA extensions;
+
+CREATE SERVER minu_testandmete_server_apex FOREIGN DATA WRAPPER postgres_fdw
+    OPTIONS (host :'testandmed_host', dbname :'testandmed_dbname', port :'testandmed_port');
+
+CREATE USER MAPPING FOR CURRENT_USER SERVER minu_testandmete_server_apex
+    OPTIONS (user :'testandmed_user', password :'testandmed_password');
+
+-- Välised tabelid on eraldi skeemis, rakenduse rollil sellele ligipääsu pole.
+CREATE SCHEMA IF NOT EXISTS valine;
+REVOKE ALL ON SCHEMA valine FROM PUBLIC;
+
+CREATE FOREIGN TABLE valine.isik_sisend (
+    isik JSONB
+) SERVER minu_testandmete_server_apex
+  OPTIONS (schema_name 'public', table_name 'isik_jsonb', updatable 'false');
+
+
+-- Isikud: ainult elus isikud (seisund = 1), kõik kontod on aktiivsed.
+INSERT INTO app_user (app_user_status_code, email, given_name, family_name, password_hash)
+SELECT 'ACTIVE',
+       lahteandmed.email,
+       nullif(trim(lahteandmed.eesnimi), ''),
+       nullif(trim(lahteandmed.perekonnanimi), ''),
+       extensions.crypt(lahteandmed.parool, extensions.gen_salt('bf', 12))
+FROM valine.isik_sisend
+CROSS JOIN LATERAL jsonb_to_recordset(isik_sisend.isik -> 'isikud') AS lahteandmed (
+    email         VARCHAR(254),
+    eesnimi       VARCHAR(50),
+    perekonnanimi VARCHAR(50),
+    seisund       SMALLINT,
+    parool        TEXT)
+WHERE lahteandmed.seisund = 1
+  AND lahteandmed.email ~ '^[^[:space:]]+@[^[:space:]]+$'
+  AND lahteandmed.parool IS NOT NULL
+  AND (nullif(trim(lahteandmed.eesnimi), '') IS NOT NULL
+       OR nullif(trim(lahteandmed.perekonnanimi), '') IS NOT NULL)
+ON CONFLICT ((lower(email))) DO NOTHING;
+
+-- Kasutajakontod: igale laaditud isikule mängija roll (seos e-posti kaudu).
+INSERT INTO role_assignment (app_user_id, user_role_code)
+SELECT app_user.app_user_id, 'PLAYER'
+FROM app_user
+WHERE lower(app_user.email) IN (SELECT lower(lahteandmed.email)
+                                FROM valine.isik_sisend
+                                CROSS JOIN LATERAL jsonb_to_recordset(isik_sisend.isik -> 'isikud')
+                                    AS lahteandmed (email VARCHAR(254), seisund SMALLINT)
+                                WHERE lahteandmed.seisund = 1)
+ON CONFLICT (app_user_id, user_role_code) DO NOTHING;
+
+COMMIT;

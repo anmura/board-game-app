@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:fragment="head(title)">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${title} + ' · gameboards app'">gameboards app</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&amp;display=swap" rel="stylesheet">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+    <link rel="icon" type="image/png" th:href="@{/img/logo.png}">
+</head>
+<body>
+
+<nav th:fragment="lang" class="lang" th:attr="aria-label=#{lang.label}">
+    <a href="?lang=et" lang="et" hreflang="et" th:classappend="${#locale.language == 'et'} ? on">ET</a>
+    <a href="?lang=ru" lang="ru" hreflang="ru" th:classappend="${#locale.language == 'ru'} ? on">RU</a>
+    <a href="?lang=en" lang="en" hreflang="en" th:classappend="${#locale.language == 'en'} ? on">EN</a>
+</nav>
+
+<header th:fragment="adminHeader(active)" class="top">
+    <div class="top-in">
+        <a th:href="@{/admin/games}" class="brand" th:attr="aria-label=#{brand.admin}">
+            <span class="word">gameboards app</span>
+            <span class="badge">ADMIN</span>
+        </a>
+        <nav class="anav" th:attr="aria-label=#{nav.admin}">
+            <span class="off" th:text="#{nav.bookings}" th:title="#{nav.soon}">Bookings</span>
+            <a th:href="@{/admin/games}" th:classappend="${active == 'games'} ? on"
+               th:attrappend="aria-current=${active == 'games'} ? 'page'" th:text="#{nav.games}">Games</a>
+            <span class="off" th:text="#{nav.tags}" th:title="#{nav.soon}">Tags</span>
+            <span class="off" th:text="#{nav.units}" th:title="#{nav.soon}">Units</span>
+            <span class="off" th:text="#{nav.users}" th:title="#{nav.soon}">Users</span>
+        </nav>
+        <div class="who">
+            <div th:replace="~{fragments :: lang}"></div>
+            <span sec:authentication="principal.displayName">Marko Sepp</span>
+            <form th:action="@{/logout}" method="post">
+                <button type="submit" class="linkbtn" th:text="#{nav.logout}">Log out</button>
+            </form>
+        </div>
+    </div>
+</header>
+
+<th:block th:fragment="flash">
+    <div th:if="${notice}" class="note ok" role="status">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8EEDB0" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>
+        <span th:text="#{${notice}}">Saved</span>
+    </div>
+    <div th:if="${error}" class="note bad" role="alert">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FF9AA4" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v6M12 16.5v.5"></path></svg>
+        <span th:text="#{${error}}">Error</span>
+    </div>
+</th:block>
+
+<ol th:fragment="steps(status)" class="steps" th:attr="aria-label=#{game.status}">
+    <th:block th:each="s, it : ${ {'PENDING', 'ACTIVE', 'INACTIVE', 'CLOSED'} }">
+        <li class="chip" th:classappend="${s == status} ? ('st-' + ${s}) : 'idle'"
+            th:attrappend="aria-current=${s == status} ? 'step'">
+            <span th:if="${s == status}" class="dot"></span><span th:text="#{'status.' + ${s}}">Pending</span>
+        </li>
+        <li th:if="${!it.last}" class="arrow" aria-hidden="true" th:text="${s == 'ACTIVE'} ? '⇄' : '→'">→</li>
+    </th:block>
+</ol>
+
+<span th:fragment="status(code)" class="chip" th:classappend="'st-' + ${code}">
+    <span class="dot"></span><span th:text="#{'status.' + ${code}}">Active</span>
+</span>
+
+<div th:fragment="globalErrors" th:if="${#fields.hasGlobalErrors()}" class="note bad" role="alert">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FF9AA4" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v6M12 16.5v.5"></path></svg>
+    <span><span th:each="e : ${#fields.globalErrors()}" th:text="${e}">Error</span></span>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(#{login.title})}"></head>
+<body>
+<header class="top-in" style="max-width: 1280px; padding: 20px 32px; justify-content: space-between">
+    <span class="brand">
+        <span class="word" style="font-size: 24px">gameboards app</span>
+    </span>
+    <div th:replace="~{fragments :: lang}"></div>
+</header>
+
+<main class="auth">
+    <section class="card" aria-labelledby="login-h">
+        <h1 id="login-h" th:text="#{login.title}">Log in</h1>
+        <p class="muted" th:text="#{login.lead}">Administrator workplace</p>
+        <div th:if="${loggedOut}" class="note ok" role="status" th:text="#{login.loggedOut}">Logged out</div>
+        <form th:action="@{/login}" method="post" class="stack" style="gap: 18px">
+            <label class="field"><span th:text="#{login.email}">E-mail</span>
+                <input class="input" type="email" name="email" autocomplete="email" required autofocus th:value="${prefillEmail}"
+                       th:classappend="${loginError} ? err"
+                       th:attrappend="aria-describedby=${loginError} ? 'login-err'">
+            </label>
+            <label class="field"><span th:text="#{login.password}">Password</span>
+                <input class="input" type="password" name="password" autocomplete="current-password" required th:value="${prefillPassword}"
+                       th:classappend="${loginError} ? err"
+                       th:attrappend="aria-describedby=${loginError} ? 'login-err'">
+            </label>
+            <p th:if="${loginError}" id="login-err" role="alert" class="ferr" th:text="#{login.error}">
+                Wrong e-mail or password.</p>
+            <button class="btn b-cyan" type="submit" th:text="#{login.submit}">Log in</button>
+        </form>
+    </section>
+</main>
+</body>
+</html>

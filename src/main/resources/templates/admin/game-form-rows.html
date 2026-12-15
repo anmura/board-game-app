@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="photoRow(index, photo)" class="grid form-row" data-row
+     th:with="url=|photos[${index}].imageUrl|, caption=|photos[${index}].caption|, captionOnly=|photos[${index}].urlGivenForCaption|">
+    <label class="field" style="grid-column: span 2"><span th:text="#{photo.url}">Image address</span>
+        <input class="input" type="url" form="game-form" th:name="${url}" th:value="${photo?.imageUrl}" maxlength="500"
+               placeholder="https://"
+               th:classappend="${photo != null and (#fields.hasErrors(url) or #fields.hasErrors(captionOnly))} ? err">
+        <span th:if="${photo != null and #fields.hasErrors(url)}" class="ferr" th:errors="*{__${url}__}">Error</span>
+        <span th:if="${photo != null and #fields.hasErrors(captionOnly)}" class="ferr" th:errors="*{__${captionOnly}__}">Error</span>
+    </label>
+    <label class="field"><span th:text="#{photo.caption}">Caption</span>
+        <input class="input" type="text" form="game-form" th:name="${caption}" th:value="${photo?.caption}" maxlength="200"
+               th:classappend="${photo != null and #fields.hasErrors(caption)} ? err">
+        <span th:if="${photo != null and #fields.hasErrors(caption)}" class="ferr" th:errors="*{__${caption}__}">Error</span>
+    </label>
+    <div class="field"><span aria-hidden="true">&nbsp;</span>
+        <button type="button" class="btn b-line" data-remove-row th:text="#{action.removeRow}">Remove row</button>
+    </div>
+</div>
+
+<div th:fragment="unitRow(index, unit)" class="grid form-row" data-row
+     th:with="number=|units[${index}].inventoryNumber|, note=|units[${index}].conditionNote|, noteOnly=|units[${index}].numberGivenForNote|">
+    <label class="field"><span th:text="#{unit.number} + ' *'">Inventory number *</span>
+        <input class="input" type="text" form="game-form" th:name="${number}" th:value="${unit?.inventoryNumber}" maxlength="20"
+               th:placeholder="#{unit.firstPlaceholder}"
+               th:classappend="${unit != null and (#fields.hasErrors(number) or #fields.hasErrors(noteOnly))} ? err">
+        <span th:if="${unit != null and #fields.hasErrors(number)}" class="ferr" th:errors="*{__${number}__}">Error</span>
+        <span th:if="${unit != null and #fields.hasErrors(noteOnly)}" class="ferr" th:errors="*{__${noteOnly}__}">Error</span>
+    </label>
+    <label class="field" style="grid-column: span 2"><span th:text="#{unit.note}">Condition note</span>
+        <input class="input" type="text" form="game-form" th:name="${note}" th:value="${unit?.conditionNote}" maxlength="1000"
+               th:classappend="${unit != null and #fields.hasErrors(note)} ? err">
+        <span th:if="${unit != null and #fields.hasErrors(note)}" class="ferr" th:errors="*{__${note}__}">Error</span>
+    </label>
+    <div class="field"><span aria-hidden="true">&nbsp;</span>
+        <button type="button" class="btn b-line" data-remove-row th:text="#{action.removeRow}">Remove row</button>
+    </div>
+</div>
+
+</body>
+</html>

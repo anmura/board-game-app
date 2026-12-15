@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "boardgame-app",
+      "runtimeExecutable": "powershell.exe",
+      "runtimeArgs": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\Users\\amzel\\AppData\\Local\\Temp\\claude\\ddfdad9bec420715\\6a5104dd-6eb9-411c-b906-8990997c2097\\scratchpad\\run-app.ps1"],
+      "port": 8081
+    }
+  ]
+}
