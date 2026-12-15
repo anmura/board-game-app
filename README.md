@@ -46,3 +46,25 @@ If port 8080 is taken, start on another port:
 ```powershell
 mvn spring-boot:run "-Dspring-boot.run.arguments=--server.port=8081"
 ```
+
+## Run with Docker
+
+Requires Docker with Compose. JDK, Maven and PostgreSQL are not needed: Compose builds the application and
+starts PostgreSQL in a container.
+
+```powershell
+docker compose up --build
+```
+
+Open http://localhost:8080/login and sign in as `mari.tamm@lauamang.ee`, password `Parool123`.
+The application connects as the least-privileged user `board_game_admin_user`. Test persons from
+apex2 (`testandmed`) are not loaded.
+
+If port 8080 is taken:
+
+```powershell
+$env:APP_PORT=8090; docker compose up --build
+```
+
+Stop with `docker compose down`. The data stays in the volume `db-data`; `docker compose down -v`
+deletes it, and the next start creates the database again.
